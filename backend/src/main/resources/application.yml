@@ -1,0 +1,10 @@
+server:
+  address: 127.0.0.1
+  port: 8088
+spring:
+  sql:
+    init:
+      mode: never
+mybatis:
+  configuration:
+    default-statement-timeout: 5
