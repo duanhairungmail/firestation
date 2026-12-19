@@ -1,0 +1,10 @@
+import {createApp} from 'vue'
+import {createPinia} from 'pinia'
+import 'element-plus/dist/index.css'
+import '../main.css'
+import '../detail.css'
+import '../records.css'
+import '../admin.css'
+import './theme.css'
+import App from './App.vue'
+createApp(App).use(createPinia()).mount('#app')

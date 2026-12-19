@@ -1,0 +1,86 @@
+.dd-page {
+  height:100vh; min-height:560px; box-sizing:border-box;
+  background:#040819 url("assets/bj--bs1.png") center/100% 100% no-repeat;
+  display:flex;flex-direction:column;color:#fff;overflow:auto;font-size:clamp(13px,1.03vw,21px);
+  --dd-edge:#194378;--dd-sky:#00bfff;--dd-good:#00e296;
+}
+.dd-page *{box-sizing:border-box}
+.dd-page button{color:white;font:inherit;cursor:pointer;background:transparent;border:0;padding:.3em .65em}
+.dd-page button:hover{color:#77edff;background-color:#17477b}
+.dd-page .dd-btn{background:#018ed3;border:1px solid #4fd4ff;border-radius:.33em}
+.dd-page .dd-btn:hover{background:#0077c8;color:#fff}
+.dd-head{height:clamp(49px,7vh,86px);background:url("assets/786.png") center/100% 100%;display:grid;grid-template-columns:1fr 1.45fr 1fr;align-items:center;text-align:center;padding:0 1vw}
+.dd-head b{font-size:clamp(18px,1.6vw,32px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dd-head time{text-align:left;color:#bfe8ff;font-variant-numeric:tabular-nums}
+.dd-head>div{text-align:right;font-size:1.13em}
+.dd-body,.dd-col,.dd-live{display:grid;gap:1.4vh;min-height:0;min-width:0}
+.dd-body{flex:1;padding:1.5vh 1vw;gap:.85vw;grid-template-columns:30fr 40fr 30fr}
+.dd-body.dd-rc{grid-template-columns:66fr 33fr}
+.dd-col>*{min-width:0;min-height:0}
+.dd-box{background:rgba(6,48,109,.29);box-shadow:inset 0 0 25px #06358350;position:relative;border:1px solid #1d4986aa;display:flex;flex-direction:column;overflow:hidden}
+.dd-box:before,.dd-box:after{content:"";position:absolute;width:1.3em;height:.65em;pointer-events:none;border:solid #28a4fb}
+.dd-box:before{top:0;left:0;border-width:2px 0 0 2px}
+.dd-box:after{bottom:0;right:0;border-width:0 2px 2px 0}
+.dd-title{display:flex;align-items:center;gap:.65em;font-size:1.12em;font-weight:600;padding:.45em .7em;min-height:2.4em;line-height:1.15}
+.dd-title:before{content:"";height:1em;width:.22em;background:var(--dd-sky)}
+.dd-title button{margin-left:auto;font-size:.83em}
+.dd-metrics,.dd-over,.dd-actions,.dd-ports,.dd-lamps{display:flex;align-items:center;justify-content:space-evenly;flex:1;text-align:center;gap:.4em}
+.dd-metrics>div{position:relative;width:48%;font-size:1.18em}
+.dd-metrics img{position:absolute;left:50%;bottom:-.35em;transform:translateX(-50%);height:116%;opacity:.56;pointer-events:none}
+.dd-metrics strong,.dd-metrics div{position:relative}
+.dd-metrics strong,.dd-over strong{display:block;color:#23fcff;font-size:1.6em;line-height:1.6}
+.dd-over>div:first-child{width:39%;font-size:1.1em}
+.dd-over b{display:block;font-size:1.25em;margin-top:.65em}
+.dd-data{color:var(--dd-good)}
+.dd-alert{color:#ff8990}
+.dd-actions button{height:75%;width:29%;background:url("assets/746.png") center/100% 100% no-repeat;font-size:1.25em;white-space:nowrap}
+.dd-range{flex:1;display:grid;grid-template-rows:repeat(5,1fr);padding:0 8% 2%}
+.dd-range>div{display:flex;align-items:center;justify-content:space-between;border-bottom:1px dashed #184275}
+.dd-range strong{font-size:1.55em;color:#24fdff}
+.dd-range span{font-size:1.25em;display:flex;align-items:center;gap:.5em}
+.dd-range i,.dd-lamps i{width:.76em;height:.76em;display:inline-block;background:currentColor;box-shadow:0 0 .5em;border-radius:50%}
+.dd-ports{display:grid;grid-template-columns:1fr 1fr}
+.dd-events{overflow:auto;flex:1;padding:0 .85em .65em;scrollbar-color:#1667a7 transparent}
+.dd-events article{padding:.65em 0;display:grid;gap:.4em;border-bottom:1px dashed #224886}
+.dd-events article>div{display:flex;justify-content:space-between;align-items:center;color:#96bee4;font-size:.86em}
+.dd-events article button{color:#48eaff;border:1px solid #21699b;border-radius:.25em}
+.dd-blank{display:grid;place-items:center;height:100%;color:#adcde9}
+.dd-loop{display:flex;gap:.6em}
+.dd-loop button{border:1px solid #00bfff;color:#a2efff;background:#0d3059;flex:1;font-size:1.34em}
+.dd-loop button.active{color:#021643;background:skyblue;font-weight:bold}
+.dd-meta{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:.23em 1.5em;border:2px solid var(--dd-sky);padding:.4em .8em}
+.dd-meta div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.dd-meta button{grid-column:3;grid-row:1 / 4}
+.dd-meta div:first-child{grid-column:1 / 3}
+.dd-live{grid-template-columns:29fr 71fr;gap:.7vw}
+.dd-live>*{min-width:0}
+.dd-live .dd-meter{display:flex;flex:1;flex-direction:column;justify-content:space-evenly;margin:0 7%}
+.dd-meter div{display:flex;align-items:baseline;justify-content:space-between}
+.dd-meter b{font:700 2em Georgia}
+.dd-meter span{font-size:1.24em}
+.dd-device{width:100%;height:32%;background:url("assets/current_pic--img.jpg") center/contain no-repeat}
+.dd-info{flex:1;display:grid;align-items:center;grid-template-columns:1fr 1fr;padding:.3em 1em 1em;gap:.35em}
+.dd-wide{grid-column:1/-1}
+.dd-chart{flex:1;position:relative;min-height:0;overflow:hidden}
+.dd-chart canvas{width:100%;height:100%;position:absolute;inset:0;cursor:crosshair}
+.dd-chart output{position:absolute;top:12%;background:#051733ef;pointer-events:none;line-height:1.65;padding:.6em;border:1px solid #2c648d;white-space:pre-line;font-size:.9em}
+.dd-legend{display:flex;flex-wrap:wrap;justify-content:center}
+.dd-legend button{font-size:.85em}
+.dd-legend button:before{content:"";display:inline-block;width:1em;height:3px;background:var(--series);vertical-align:middle;margin-right:.35em}
+.dd-legend button.muted{opacity:.45;text-decoration:line-through}
+.dd-dialog{width:min(460px,90vw);margin:auto;background:#213c6c;border:1px solid #2073a5;color:white;padding:1.4em;font:inherit;box-shadow:0 1em 3em #02081880}
+.dd-dialog::backdrop{background:#0009}
+.dd-dialog label{display:flex;align-items:center;margin:1em 0}
+.dd-dialog input{font:inherit;width:65%;margin-left:auto;background:#132b50;border:1px solid #45709e;color:white;padding:.35em}
+.dd-dialog footer{display:flex;justify-content:flex-end;gap:.7em;margin-top:1em}
+@media(max-width:1000px){
+  .dd-body,.dd-body.dd-rc{display:flex;flex-direction:column;overflow:auto}
+  .dd-col{flex:none;height:590px}
+  .dd-head{grid-template-columns:1fr 1fr}
+  .dd-head time{display:none}
+  .dd-live{grid-template-columns:1fr}
+  .dd-rc .dd-col:first-child{height:960px;grid-template-rows:44px 130px 1fr!important}
+  .dd-meta{gap:.45em;font-size:12px}
+  .dd-device{display:none}
+  .dd-meter{display:grid!important;grid-template-columns:1fr 1fr;column-gap:1em}
+}

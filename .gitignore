@@ -1,33 +1,74 @@
-# Compiled class file
+# 本机站点配置及环境变量，保留可共享的配置模板
+station.properties
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# 前端依赖、Vite 缓存和 TypeScript 增量编译结果
+node_modules/
+.npm/
+.vite/
+.vite-temp/
+*.tsbuildinfo
+/frontend/dist/
+/frontend/dist-ssr/
+
+# Electron 桌面打包输出和本地缓存
+/frontend/dist-electron/
+/frontend/out/
+/frontend/release/
+/frontend/.electron/
+/frontend/.electron-gyp/
+
+# 测试覆盖率、Playwright 报告与本地登录状态
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+blob-report/
+**/playwright/.cache/
+**/playwright/.auth/
+
+# Java 后端构建产物，保留 Maven 和 Gradle 的启动器
+/backend/target/
+/backend/build/
+.gradle/
 *.class
-
-# Log file
-*.log
-
-# BlueJ files
-*.ctxt
-
-# Mobile Tools for Java (J2ME)
-.mtj.tmp/
-
-# Package Files #
 *.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+!**/gradle/wrapper/gradle-wrapper.jar
 *.war
 *.nar
 *.ear
+*.ctxt
+.mtj.tmp/
+
+# 日志、崩溃记录和内存转储
+logs/
+*.log
+*.log.[0-9]*
+*.log.gz
+hs_err_pid*
+replay_pid*
+*.hprof
+*.dmp
+
+# 本地归档
 *.zip
 *.tar.gz
 *.rar
 
-# virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
-hs_err_pid*
-replay_pid*
-
-backend/target/
-frontend/node_modules/
-frontend/dist/
-station.properties
-.env
-.env.*
+# 编辑器及操作系统生成的文件
 .idea/
 *.iml
+**/.vscode/*
+!**/.vscode/extensions.json
+!**/.vscode/tasks.json
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

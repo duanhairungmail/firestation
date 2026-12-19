@@ -1,0 +1,11 @@
+const {app,BrowserWindow}=require('electron')
+const path=require('node:path')
+app.whenReady().then(async()=>{
+  const window=new BrowserWindow({width:1440,height:900,minWidth:1000,minHeight:700,backgroundColor:'#070b20',autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
+  window.removeMenu()
+  window.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+  window.webContents.on('will-navigate',event=>event.preventDefault())
+  await window.loadFile(path.join(__dirname,'../dist/vue.html'))
+  window.maximize()
+}).catch(error=>{console.error(error);app.exit(1)})
+app.on('window-all-closed',()=>app.quit())

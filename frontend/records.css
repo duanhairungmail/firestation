@@ -1,0 +1,34 @@
+.rec-wrap{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#02061980,#020619aa),url("assets/index_bg--station.jpg") center/cover;color:#fff;font:clamp(13px,1vw,18px) "Microsoft YaHei",sans-serif;z-index:10}
+.rec-wrap *{box-sizing:border-box}
+.rec-wrap .rec-panel{width:90%;height:86%;background:#24365c;box-shadow:0 4px 28px #0008;padding:1.3em 1.8em;display:flex;flex-direction:column;gap:1em;min-height:0;min-width:0}
+.rec-panel h2{font-size:1.55em;text-align:center;font-weight:400;margin:0;position:relative;line-height:1.25}
+.rec-panel button,.rec-panel input,.rec-panel select{font:inherit;border-radius:4px;background:#1c2e50;color:white;border:1px solid #475a7a;cursor:pointer;padding:.55em .85em;height:auto;line-height:1.2;width:auto;min-width:0;color-scheme:dark}
+.rec-panel button{background:#409eff;border-color:#409eff}
+.rec-panel button:hover{filter:brightness(1.18);color:#fff}
+.rec-panel button:disabled{opacity:.5;cursor:default}
+.rec-panel .rec-close{position:absolute;right:0;background:none;border:none;color:#b6c5df;padding:0}
+.rec-panel nav,.rec-panel form,.rec-panel footer{display:flex;gap:.7em;align-items:center;flex-wrap:wrap}
+.rec-panel nav{border-bottom:2px solid #556783;gap:1.8em}
+.rec-panel nav button{background:none;border:0;border-radius:0;padding:.6em 0;border-bottom:3px solid transparent;margin-bottom:-2px}
+.rec-panel nav button.active{color:#57adff;border-color:currentColor}
+.rec-panel form{gap:.55em}
+.rec-panel form label{display:flex;align-items:center;gap:.5em}
+.rec-panel form select{max-width:16em}
+.rec-panel .rec-reset,.rec-panel footer button{background:#344b73;border-color:#526889}
+.rec-panel .rec-export{background:#54af73;border-color:#54af73;margin-left:auto}
+.rec-panel footer{justify-content:flex-end;color:#d6e2fa}
+.rec-panel .rec-body{overflow:auto;position:relative;flex:1;min-height:0;scrollbar-color:#567099 #1b2b48}
+.rec-panel table{width:100%;border-spacing:0;border-collapse:separate;font-size:1em;color:inherit;background:#24365c;white-space:nowrap}
+.rec-panel th,.rec-panel td{padding:.78em .95em;border:solid #40567e;border-width:0 1px 1px 0;text-align:center}
+.rec-panel th{position:sticky;top:0;background:#2988d0;color:white;font-weight:400}
+.rec-panel tbody tr:hover{background:#304977}
+.rec-panel td button{padding:.25em .85em}
+.rec-panel .rec-ok{color:#67e8a3}
+.rec-panel .rec-warn{color:#ffbd61}
+.rec-panel .rec-chart{display:block;width:100%;height:100%;min-height:270px;background:#1e3051}
+.rec-panel .rec-tip{position:absolute;pointer-events:none;top:15%;background:#0d182eea;border:1px solid #7489aa;border-radius:5px;padding:1em;line-height:1.8;font-size:.9em;white-space:pre}
+@media(max-width:900px),(max-height:650px){.rec-wrap .rec-panel{width:98%;height:97%;padding:.8em;gap:.6em;overflow:auto}.rec-panel .rec-body{min-height:200px}.rec-panel nav{gap:.7em}}
+.rec-wrap.overview{background:#0008;font-size:clamp(13px,.92vw,28px)}
+.overview .rec-panel{height:70%;background:#203764;padding:.6em 1.25em;overflow:auto}
+.overview .rec-panel nav{border-color:#9aaac4}
+.overview .waiting .rec-export{display:none}
