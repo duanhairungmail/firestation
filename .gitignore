@@ -22,6 +22,11 @@ node_modules/
 /frontend/.electron/
 /frontend/.electron-gyp/
 
+# 前后端验收脚本随源码跟踪，忽略 Python 运行缓存
+__pycache__/
+*.pyc
+.pytest_cache/
+
 # 测试覆盖率、Playwright 报告与本地登录状态
 coverage/
 .nyc_output/
