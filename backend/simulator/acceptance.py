@@ -76,7 +76,7 @@ def exercise(case, gw, api, offline, query, period):
     def snapshot(label, valid, count):
         state = api.call("station")
         current = state["plans"][0]["freshSampleId"]
-        smoke = [r for r in api.call("devices/S-A/history") if r["block"] == "S01"]
+        smoke = [r for r in api.call("devices/S-A/frames") if r["block"] == "S01"]
         trace.record(label, state=state["brokerState"], fresh=current, history=len(smoke),
                      server_ms=state["serverTime"], received_ms=smoke[0]["receivedAt"] if smoke else None)
         assert bool(current) == valid and len(smoke) == count, label
@@ -91,7 +91,7 @@ def exercise(case, gw, api, offline, query, period):
         # 在整轮落库后断开，防止把传输中断与事务提交中断混为同一试验。
         if (case == "M06" and n == 7 or case == "M08" and n in (4, 8)) and n not in checkpoints:
             checkpoints.add(n)
-            wait_for(lambda: len(api.call("devices/C-A/history")) == (4 if case == "M06" else n//2), 3)
+            wait_for(lambda: len(api.call("devices/C-A/frames")) == (4 if case == "M06" else n//2), 3)
             if case == "M06":
                 assert snapshot("VALID", True, 1) < E
             offline.set()
@@ -162,7 +162,7 @@ def verify(case, trace, api, query, log):
     assert logs.count("SUBACK topic=firetopic/sim-b/up qos=0") == int(case == "M05")
     samples = []
     for device in ["S-A", "C-A"] + (["S-B"] if case == "M05" else []):
-        samples.extend(api.call(f"devices/{device}/history"))
+        samples.extend(api.call(f"devices/{device}/frames"))
     assert len(samples) == counts[0] == len({s["sampleId"] for s in samples})
     # 双向原帧、SQL 归属、每块序号和历史接口四方对账。额外比较实际测点，防止原帧正确但字节序错误。
     sql_frames = query("SELECT sample_id,bus_id,device_id,block_code,block_seq,HEX(raw_frame) FROM sample_batch")

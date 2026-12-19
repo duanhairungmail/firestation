@@ -17,5 +17,6 @@ station:
         - id: C-A
           module: current
           slave: 2
+          model: SIM-C6
           profile: CURRENT-RAW-R1
           loops: [1, 2, 3, 4, 5, 6]

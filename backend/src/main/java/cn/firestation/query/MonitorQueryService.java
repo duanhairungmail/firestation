@@ -1,53 +1,236 @@
 package cn.firestation.query;
 
 import cn.firestation.acquisition.PollCoordinator;
+import cn.firestation.current.CurrentDecoder;
+import cn.firestation.current.CurrentValueResolver;
+import cn.firestation.smoke.SmokeDecoder;
+import cn.firestation.smoke.SmokeValueResolver;
+import cn.firestation.station.ReadPlan;
+import cn.firestation.station.ReadPlan.Block;
 import cn.firestation.station.StationCatalog;
 import cn.firestation.storage.Sample;
 import cn.firestation.storage.SampleWriter;
+import cn.firestation.storage.SampleWriter.Batch;
+import cn.firestation.storage.SampleWriter.Filter;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import java.util.List;
-import java.util.Set;
 
-/** 只读入口只看台账、通信状态和已提交数据。刷新页面不会向总线插队。 */
+import java.util.*;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+/** 只读取台账、通信状态和已提交数据。没有刷新设备、发送指令或补写样本的入口。 */
 @Service
 public final class MonitorQueryService {
     private final StationCatalog catalog;
     private final PollCoordinator coordinator;
     private final SampleWriter writer;
+    private final PageTokens tokens = new PageTokens();
+    private final Map<String, List<ReadPlan>> byDevice;
 
     public MonitorQueryService(StationCatalog catalog, PollCoordinator coordinator, SampleWriter writer) {
         this.catalog = catalog;
         this.coordinator = coordinator;
         this.writer = writer;
+        // 设备编号在单站内唯一。从站地址只在线路内部唯一，绝不能用它关联跨线记录。
+        byDevice = catalog.plans().stream().collect(Collectors.groupingBy(p -> p.device().id()));
     }
 
     public record BlockStatus(String busId, String deviceId, String module, int slave, String block,
                               String profile, List<Integer> loops, String freshSampleId) {}
-    public record StationView(String stationId, String mode, boolean simulation, String runId,
-                              long serverTime, List<String> modules, String brokerState,
+    public record StationView(String requestTraceId, long serverTime, String stationId, String name,
+                              String mode, String timeZone, boolean simulation, String runId,
+                              List<String> modules, String brokerState, String storageState,
                               Set<String> pausedBuses, List<BlockStatus> plans) {}
+    public record Page<T>(String requestTraceId, long serverTime, List<T> items, String nextCursor) {}
+    public record DeviceView(String deviceId, String name, String module, String busId, int slaveAddr,
+                             List<BlockView> blocks) {}
+    public record Latest(String requestTraceId, long serverTime, String deviceId, String name, String module,
+                         String busId, int slaveAddr, int expiryMs, List<BlockView> blocks,
+                         Map<Integer, String> loopLocations) {}
+    public record BlockView(String block, String sampleId, Long receivedAt, String ruleVersion, String brokerState,
+                            Long lastAttemptAt, String lastResult, Long lastValidAt, String freshness,
+                            Long ageMs, String reason, Reading reading) {}
+    public record Reading(String block, String sampleId, String requestId, Long receivedAt, String ruleVersion,
+                          Long blockSeq, List<?> points, List<SampleWriter.Value> diagnostics) {}
 
-    public StationView station() {
-        var config = catalog.config();
-        var status = coordinator.status();
-        var blocks = catalog.plans().stream().map(p -> new BlockStatus(p.busId(), p.device().id(),
-                p.device().module(), p.device().slave(), p.block().name(), p.device().profile(),
-                p.device().loops(), status.fresh().get(p))).toList();
-        return new StationView(config.id(), config.mode(), config.simulation(), coordinator.runId(),
-                System.currentTimeMillis(), catalog.modules(), status.connected() ? "SUBSCRIBED" : "OFFLINE",
-                status.pausedBuses(), blocks);
+    private static String broker(PollCoordinator.Status status) {
+        return status.connected() ? "SUBSCRIBED" : "OFFLINE";
     }
 
-    public List<Sample> history(String id) {
-        var device = catalog.plans().stream().map(p -> p.device()).filter(d -> d.id().equals(id))
-                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    public StationView station(String trace) {
+        var config = catalog.config();
+        var status = coordinator.status();
+        var plans = catalog.plans().stream().map(p -> new BlockStatus(p.busId(), p.device().id(),
+                p.device().module(), p.device().slave(), p.block().name(), p.device().profile(),
+                p.device().loops(), status.fresh().get(p))).toList();
+        // 版本 2 台账没有站名列，使用唯一站号作显示名。时区已由 SampleStore.verify 核验。
+        // 存储状态表示采集是否暂停。即使故障期间读库失败，站点接口仍能提供暂停线路。
+        return new StationView(trace, System.currentTimeMillis(), config.id(), config.id(), config.mode(),
+                "Asia/Shanghai", config.simulation(), coordinator.runId(), catalog.modules(), broker(status),
+                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans);
+    }
+
+    private List<ReadPlan> devicePlans(String id) {
+        var plans = byDevice.get(id);
+        if (plans == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本站未配置该设备");
+        return plans;
+    }
+
+    private void checkModule(String module) {
+        if (!Set.of("smoke", "current").contains(module)) throw invalid("模块名称无效");
+        if (!catalog.modules().contains(module)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "本站未启用该模块");
+        }
+    }
+
+    public Page<DeviceView> devices(String trace, String module, String keyword, String cursor, int limit) {
+        if (module != null) checkModule(module);
+        if (keyword != null && keyword.length() > 64) throw invalid("关键字不能超过 64 个字符");
+        String context = "devices:" + module + ":" + Objects.toString(keyword, "");
+        String after = tokens.decode(context, cursor);
+        return stored(() -> {
+            var page = writer.devices(module, keyword, after, limit);
+            var status = coordinator.status();
+            long now = System.currentTimeMillis();
+            var samples = page.samples().stream().collect(Collectors.groupingBy(Sample::deviceId));
+            var devices = page.items().stream().map(row -> {
+                var plans = devicePlans(row.deviceId());
+                var first = plans.getFirst();
+                var blocks = plans.stream().map(plan -> {
+                    var sample = samples.getOrDefault(row.deviceId(), List.of()).stream()
+                            .filter(s -> s.block().equals(plan.block().name())).findFirst().orElse(null);
+                    return view(plan, sample, status, now, null);
+                }).toList();
+                return new DeviceView(row.deviceId(), row.name(), first.device().module(), first.busId(),
+                        first.device().slave(), blocks);
+            }).toList();
+            return new Page<>(trace, now, devices, tokens.encode(context, page.nextId()));
+        });
+    }
+
+    public Latest latest(String trace, String id, Integer loop) {
+        var plans = devicePlans(id);
+        var first = plans.getFirst();
+        var device = first.device();
+        if (loop != null && !device.loops().contains(loop)) throw invalid("该设备没有指定回路");
+        return stored(() -> {
+            // 先取同一读快照的指针、明细与配置，再观察通信。若两者之间有新提交，
+            // 只有 sampleId 完全匹配才允许使用其单调时钟和本次连接的提交证明。
+            var snapshot = writer.snapshot(device);
+            var status = coordinator.status();
+            long now = System.currentTimeMillis();
+            var blocks = plans.stream().map(plan -> {
+                var batch = snapshot.batches().stream().filter(b -> plan.block().name().equals(b.sample().block()))
+                        .findFirst().orElse(null);
+                // 回路筛选只收窄 C72，C00 的两个设备级状态字仍然各出现一次。
+                var data = reading(plan, batch, snapshot.settings(), plan.block() == Block.C72 ? loop : null, null);
+                return view(plan, batch == null ? null : batch.sample(), status, now, data);
+            }).toList();
+            return new Latest(trace, now, id, snapshot.name(), device.module(), first.busId(), device.slave(),
+                    catalog.config().expiryMs(), blocks, snapshot.loopLocations());
+        });
+    }
+
+    /** 列表与详情共用四态裁决。无样本优先，随后判断过期。离线或失败不能改变原采集时刻。 */
+    private BlockView view(ReadPlan plan, Sample sample, PollCoordinator.Status status, long now, Reading reading) {
+        var proof = status.observations().get(plan);
+        String id = sample == null ? null : sample.sampleId();
+        Long received = sample == null ? null : sample.receivedAt();
+        Long age = null;
+        String state = "UNKNOWN", reason = "NO_SAMPLE";
+        if (sample != null) {
+            boolean same = proof != null && id.equals(proof.sampleId());
+            age = same ? proof.ageMs() : Math.max(0, now - received);
+            if (age >= catalog.config().expiryMs()) {
+                state = "STALE";
+                reason = "EXPIRED";
+            } else {
+                if (status.pausedBuses().contains(plan.busId())) reason = "STORAGE_PAUSED";
+                else if (!status.connected()) reason = "OFFLINE";
+                else if (!same || !id.equals(status.fresh().get(plan))) reason = "UNCONFIRMED";
+                else reason = proof.failure();
+                state = reason == null ? "FRESH" : "LAST_KNOWN";
+            }
+        }
+        return new BlockView(plan.block().name(), id, received, sample == null ? plan.device().profile() : sample.profile(),
+                broker(status), proof == null ? null : proof.lastAttemptAt(), proof == null ? null : proof.lastResult(),
+                received, state, age, reason, reading);
+    }
+
+    public Page<Reading> history(String trace, String id, String block, long from, long to, Integer loop,
+                                 String metric, String cursor, int limit) {
+        var plans = devicePlans(id);
+        if (block == null || from >= to) throw invalid("请指定区块和有效时间范围");
+        Block code;
         try {
-            return writer.history(device);
+            code = Block.valueOf(block);
+        } catch (IllegalArgumentException unknown) {
+            throw invalid("未知区块");
+        }
+        checkModule(switch (code) {
+            case S01, S14 -> "smoke";
+            case C00, C72 -> "current";
+        });
+        var plan = plans.stream().filter(p -> p.block() == code).findFirst()
+                .orElseThrow(() -> invalid("区块与设备不匹配"));
+        if (loop != null && code != Block.C72) throw invalid("只有 C72 可指定回路");
+        if (metric != null && !supports(code, metric)) throw invalid("指标不属于该区块");
+        var filter = new Filter(id, block, from, to, loop, metric);
+        var position = tokens.history(filter, cursor);
+        return stored(() -> {
+            var page = writer.completeHistory(filter, position, limit);
+            var items = page.batches().stream().map(batch -> reading(plan, batch, page.settings(), loop, metric)).toList();
+            return new Page<>(trace, System.currentTimeMillis(), items, tokens.history(page.next()));
+        });
+    }
+
+    private static boolean supports(Block block, String metric) {
+        return switch (block) {
+            case S01, S14 -> SmokeDecoder.registers(block).stream().anyMatch(p -> p.metric().equals(metric));
+            case C00, C72 -> CurrentDecoder.registers(block).stream().anyMatch(p -> p.metric().equals(metric));
+        };
+    }
+
+    /** 先校验、换算完整批次，再裁剪返回点。只查温度时仍返回同批地址 14 与 15。
+     * 符号本身是诊断字，单独查询 tempsign 时只在 diagnostics 返回，避免当作另一项温度。 */
+    private static Reading reading(ReadPlan plan, Batch batch, Map<Integer, Boolean> settings,
+                                   Integer loop, String metric) {
+        List<?> points = switch (plan.block()) {
+            case C72, C00 -> CurrentValueResolver.resolve(plan, batch, settings).stream()
+                    .filter(p -> loop == null || loop == p.scopeNo())
+                    .filter(p -> metric == null || metric.equals(p.metric())).toList();
+            case S01, S14 -> (batch == null ? SmokeValueResolver.missing(plan.block())
+                    : SmokeValueResolver.resolve(plan, batch)).stream()
+                    .filter(p -> metric == null || metric.equals(p.metric())).toList();
+        };
+        if (batch == null) {
+            return new Reading(plan.block().name(), null, null, null, plan.device().profile(), null, points, List.of());
+        }
+        var s = batch.sample();
+        var diagnostics = batch.values().stream().filter(v -> loop == null || loop == v.scopeNo())
+                .filter(v -> metric == null || metric.equals(v.metricKey())
+                        || ("temperature".equals(metric) && "tempsign".equals(v.metricKey()))).toList();
+        return new Reading(s.block(), s.sampleId(), s.requestId(), s.receivedAt(), s.profile(),
+                s.blockSeq(), points, diagnostics);
+    }
+
+    public List<Sample> frames(String id) {
+        var device = devicePlans(id).getFirst().device();
+        return stored(() -> writer.history(device));
+    }
+
+    private static ResponseStatusException invalid(String reason) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+    }
+
+    private static <T> T stored(Supplier<T> read) {
+        try {
+            return read.get();
         } catch (RuntimeException unavailable) {
-            // 存储故障与没有采样必须可区分，禁止用空列表伪装查询成功。
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储不可用");
+            // 既不能把读失败包装为空集合，也不能返回无法与原帧核对的部分批次。
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储不可用或批次校验失败");
         }
     }
 }

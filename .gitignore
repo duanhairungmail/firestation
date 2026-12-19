@@ -22,10 +22,19 @@ node_modules/
 /frontend/.electron/
 /frontend/.electron-gyp/
 
-# 项目根目录下的本地测试
+# 本地测试、前后端自动化验收脚本和 Java 测试源码
 /test/
+/tests/
+/backend/tests/
+/backend/src/test/
+/frontend/tests/
 
-# 前后端验收脚本随源码跟踪，忽略 Python 运行缓存
+# 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置
+/backend/simulator/acceptance*.py
+/backend/simulator/test_*.py
+/backend/simulator/lab.py
+
+# Python 运行缓存
 __pycache__/
 *.pyc
 .pytest_cache/

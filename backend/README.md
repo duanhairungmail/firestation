@@ -1,7 +1,11 @@
-# 消防监测站后端 · 第二阶段 04
+# 消防监测站后端 · 第二阶段 08
 
 这里是单站只读原型。Java 21 进程从固定的站点配置生成读计划，使用独立 MQTT 服务和 MySQL 模拟库。登录、查询和退出都不会触发设备操作。
 
+- [阶段 08 前端只读原型与集成测试验收](../../firestation_Base/后端验收与测试/08-前端只读原型与集成测试验收-验收与测试报告.md)
+- [阶段 07 实时数据、历史数据与查询接口验收](../../firestation_Base/后端验收与测试/07-实时数据、历史数据与查询接口-验收与测试报告.md)
+- [阶段 06 剩余电流六回路只读采集验收](../../firestation_Base/后端验收与测试/06-剩余电流六回路只读采集实现-验收与测试报告.md)
+- [阶段 05 极早期只读采集验收](../../firestation_Base/后端验收与测试/05-极早期只读采集实现-验收与测试报告.md)
 - [阶段 04 调度与解析验收](../../firestation_Base/后端验收与测试/04-总线调度与报文解析机制-验收与测试报告.md)
 - [阶段 03 独立网关、EMQX、双线接线及复现步骤](simulator/README.md)
 - [知识库验收与测试索引](../../firestation_Base/后端验收与测试/README.md)
@@ -11,6 +15,8 @@
 - [MySQL 结构](db/mysql/02.sql)、[openGauss 结构](db/opengauss/02.sql) 和 [公共模拟台账](db/02-seed.sql)
 
 ## 在本机复现
+
+阶段 08 在构建时复用同一工作区 frontend 的锁定依赖。首次构建先在 frontend 执行 `npm.cmd ci`（已安装可跳过）。检查 `frontend/node_modules/vue/dist/vue.global.prod.js` 和 Vue 的 LICENSE 存在。Maven 将二者打入 JAR，站端运行时不需要 Node 或 CDN。
 
 在 backend 目录打开 PowerShell。以下命令使用本机 IntelliJ 附带的工具，环境变量只影响当前终端。首次在其他机器构建时可使用任意本地 Java 21 JDK 和 Maven 3.9.9，去掉离线参数并允许 Maven 解析依赖。
 
@@ -55,16 +61,37 @@ SOURCE db/02-seed.sql
 & "$env:JAVA_HOME/bin/java.exe" -jar target/firestation-0.1.0.jar --spring.profiles.active=w-sc
 ```
 
-### 站内接口
+### 阶段 08 统一只读页面
+
+启动后打开 [模拟站首页](http://127.0.0.1:18080/)，使用 admin 和本次配置的管理员口令。登录后从站点接口加载模块，按名称或编号筛选设备。列表、详情默认 2 秒刷新，可选 1、2、5、10 或 30 秒。查询失败时保留带时间的旧值并停止刷新。恢复后点“重试”。
+
+- 详情按区块核对规则、原始字和 sampleId。电流表点回路号后展开对照栏，设备级状态字始终单列。latest 新增 loopLocations，按回路号提供查询时的台账位置，空位置不猜测。
+- 从测点打开历史。站点时间为 UTC+8，查询含起点、不含终点。每页样本按采集时间倒序，趋势为本页正序散点。切换条件后重新取首页，历史不定时轮询。
+- 阶段 08 复现需要与 05 相同的 Chrome、Node、playwright-core 和本地隔离环境。执行下方命令，结果在 target/b08-年月日-时分秒。分组重跑可在命令尾追加 single、B01、S01、B02、C02、B05、S05、C05、B06、dual、B08、S08、C08、Q1、Q3、Q12、Qmix。B02 组包含 B03、B04。B06 的等长计划另见 Maven verify 中 RequestSlotTest 的 T04，正式下行仍限四块。
+
+```powershell
+python -X utf8 tests/b08.py
+```
+
+### 阶段 07 站内只读接口
+
+所有路径均以 `/api/v1` 开头。使用 admin 和环境变量注入的口令，原型仅监听回环地址。登录、退出和原帧数组使用响应头 `X-Request-Trace-Id`、`X-Server-Time`，其余业务响应还包含 `requestTraceId` 和 `serverTime`。会话失效后重新登录。查询不会发出设备指令。
 
 | 请求 | 说明 |
 | --- | --- |
-| POST /api/v1/session | JSON 正文使用 account 和 password。成功返回 204，后续请求携带会话 Cookie |
-| GET /api/v1/station | modules 是菜单可见范围。plans 是核准的设备、区块和回路。brokerState 为 OFFLINE 或 SUBSCRIBED，pausedBuses 标记存储异常线路 |
-| GET /api/v1/devices/S-A/history | 按设备查最近 50 批原始响应。rawFrame 为 Base64。设备不在本站范围内返回 404，存储不可用返回 503 |
-| DELETE /api/v1/session | 当前会话失效，返回 204 |
+| POST /session | JSON 正文传 account 和 password。成功返回 204，后续请求携带会话 Cookie |
+| DELETE /session | 注销当前登录会话，返回 204 |
+| GET /station | name 沿用站号，timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅，storageState 和 pausedBuses 反映采集暂停情况 |
+| GET /devices | 可传 module（smoke 或 current）、keyword（编号或名称的字面子串）、cursor、limit。按设备编号升序，附区块时效摘要 |
+| GET /devices/{id}/latest | 每块独立的时效、通信记录和 reading。可传 loopNo=1～6 筛选 C72，C00 保留设备级两字 |
+| GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit。例如 `/api/v1/devices/S-A/history?block=S14&metric=temperature` |
+| GET /devices/{id}/frames | 原阶段 01 无参历史数组迁至此处，最近 50 批原帧，rawFrame 为 Base64 |
 
-区块 freshSampleId 仅在本会话收到、通过帧校验且成功提交、未过期时存在。历史帧不用于恢复设备正常状态。该字段不表达业务量程、告警结论或设备健康。页面接入和正式分页契约留给后续工作包。
+- 设备列表、历史均返回 `items` 和 `nextCursor`，默认每页 20，允许 1～100。下一页原样带回筛选条件及 cursor。末页游标为 null，换条件或服务重启后重取首页。历史按 receivedAt、blockSeq、sampleId 降序，时间窗使用 UTC 毫秒 [from,to)，省略时默认下界 0、上界 Long.MAX_VALUE。按整批分页。
+- S01 支持 smokeline。S14 支持 temperature、humidity、voltage，单查 tempsign 时只返回诊断字。C72 支持 totalLeakage、resistiveLeakage、powerFactor、fundamental、h3、h5、h7、h9，只有该区块的历史允许传 loopNo。C00 支持 statusWord4、statusWord5。
+- `blocks[].freshness` 用于展示四态。站点 plans 的 freshSampleId 保留阶段 04 的提交证明语义。按 sampleId、requestId 核对原帧，按 requestTraceId 核对 HTTP 访问日志。三者各自独立。
+- 错误响应含 reason 与 message。无效参数 400，未登录 401，停用模块 403，未知设备 404，读库或批次复核失败 503。正常空窗返回 200 和空 items。
+- 完成 Maven 构建后，在 backend 运行 `python -X utf8 tests/q07.py`。它仅对临时 MySQL 和本机 JAR 操作，在 target/q07-年月日-时分秒 下保存证据。Q-T08 使用启动参数 `--simulation.polling-enabled=false` 保留订阅并暂停定时任务，默认启用轮询。
 
 ## 代码边界
 
@@ -86,4 +113,25 @@ SOURCE db/02-seed.sql
 - 默认模拟台架约定旧帧在 G 内消失。同站同功能码的不同长度请求之间也保留 G，因为异常帧不带数量。开启 `--simulation.bounded-residual=false` 后，已发送特征在进程内持续受阻，重连不会解除。只有独立的 B06 测试通道可提供整线清空证明，应用没有人工放行或任意地址读取接口。
 - 仅在隔离试验打开 `--logging.level.cn.firestation.acquisition=DEBUG`。BUS_BEGIN、BUS_END 用 request 关联，BUS_ROUND 记录轮耗时、延迟及合并数。utc 为 UTC 毫秒，start、deadline、received、end、wait、duration 和 delay 为单调纳秒。复现见[模拟器说明](simulator/README.md)。
 
-无法从响应中检测突破残留约定的同形旧包。现场接入前仍需确认通道残留上界、清空机制及 CRC 格式。业务倍率、实机对照和页面联调留给后续阶段。
+无法从响应中检测突破残留约定的同形旧包。现场接入前仍需确认通道残留上界、清空机制及 CRC 格式。
+
+## 阶段 05 极早期采集与复现
+
+启动 W-S 或 W-SC 后，在站端访问 [极早期只读核对页](http://127.0.0.1:18080/smoke.html)，用环境变量配置的管理员口令登录。页面每两秒查询一次，设备选择来自当前站点台账。页面由后端 JAR 提供，独立于 frontend 桌面项目。
+
+- `blocks[].reading` 与指定区块的历史元素共用结构。用 sampleId 对照采集批次，requestId 对照请求。points 返回原值 raw、十进制 value、单位和来源。diagnostics 保留同批所有原始字和规则版本。地址 14 的符号只参与温度计算和诊断。
+- S01 地址 1 原值 0～1000，万颗/cc 沿用旧页标注。S14 从地址 14 起依次为符号 0 或 1、温度幅值、湿度、电压，后三项范围 0～9999，按百分之一换算。任一字越界，整块拒收，事件码为 `SMOKE_RANGE_地址`。协议状态、阈值、故障、报警和控制均未增加。
+- 详情以每块 freshness 为准。UNKNOWN 缺测，LAST_KNOWN 保留上次值及原因，STALE 达到有效期，FRESH 为本次会话成功且最近尝试未失败。站点摘要的 freshSampleId 沿用阶段 04 语义。历史不回填当前时效。带区块的接口按本站设备的模块和点表限定范围。
+
+完成上述 Maven 构建后，在 backend 目录运行 `python -X utf8 tests/s05.py`。除前述 MySQL、Python 和 Java 外，还需 Node、Chrome 和 frontend 已安装的 playwright-core。测试通过回环 MQTT 短包对端逐笔核对请求，临时启动 MySQL、JAR 和无头浏览器。结果目录为 `target/s05-年月日-时分秒`，含原帧轨迹、逐字 TSV 与六张截图。测试不依赖常驻站端或 EMQX。
+
+## 阶段 06 剩余电流六回路
+
+启动 W-C 或 W-SC 后，访问 [六回路只读核对页](http://127.0.0.1:18080/current.html)。登录后点“刷新数据”读取最新值与历史，按设备、区块、回路查看最近 50 批。翻批沿用本次查询结果，刷新回到第一批。页面由后端 JAR 提供。
+
+- 本期使用模拟型号 `SIM-C6` 和版本 `CURRENT-RAW-R1`。自定义站点 YAML 的 current 设备也需增加 `model: SIM-C6`，列齐回路 1～6。数据库沿用版本 2，无需迁移。enabled 反映查询时的 device_loop 配置，停用回路仍有全部原始字。
+- C72 一次读取 72～136，保留完整帧，仅 75～122 写入业务明细。C00 一次读取 0～5，仅保存地址 4、5，scopeNo 为 0。查询按地址升序返回 points，使用 scopeNo 和 metric 定位。raw 始终为无符号字，缺测为 null，状态字另给 hex。
+- legacyShort 复原旧有符号解释。legacyValue 仅按旧页口径计算，legacyUnit 为旧页单位。只有频谱项提供 protocolValue，使用 UINT16 × 0.01，协议单位待核。source 说明依据。没有合并的工程值、位告警、控制或上送。
+- 有残留上界的模拟台架中，C72 收到本从站 03 少一字或完整坏 CRC 帧后仍等待有效响应。到截止点仍未成功记 DAMAGED_C72，整线隔离 G 后可继续 C00。完全无响应、无界条件下坏帧超时和发送结果未知均沿用阶段 04 跳站策略。
+
+使用与阶段 05 相同的构建和浏览器环境，在 backend 运行 `python -X utf8 tests/c06.py`。脚本从回环 MQTT 端逐笔比对下行，自动启动临时 MySQL、JAR 和无头 Chrome，输出 `target/c06-年月日-时分秒` 下的原帧、逐点表、浏览器文本和截图。

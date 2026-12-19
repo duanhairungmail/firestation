@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>消防监测站 · 只读核对</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="station.css">
+  <script defer src="vue/dist/vue.global.prod.js"></script>
+  <script defer src="station.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+  <header>
+    <strong>消防监测站 <span v-if="station"> / {{ station.name }}</span></strong>
+    <span class="badge">模拟数据 · 只读</span>
+    <template v-if="station">
+      <span>{{ station.modules.map(m => names[m]).join('　/　') }}</span>
+      <button id="logout" @click="logout">退出登录</button>
+    </template>
+  </header>
+  <form v-if="!station" @submit.prevent="login" class="login">
+    <small>站内只读核对　/　08</small>
+    <h1>登录测试站</h1>
+    <label>管理员<input value="admin" readonly autocomplete="username"></label>
+    <label>口令<input v-model="password" required type="password" autocomplete="current-password"></label>
+    <p role="alert" v-if="message">{{ message }}</p>
+    <button :disabled="busy" class="primary">{{ busy ? '连接中…' : '登录' }}</button>
+  </form>
+  <desk v-else :station="station" @expire="expire"></desk>
+</div>
+<template id="desk">
+  <main :data-view="view">
+    <div class="bar">
+      <button v-if="view!=='list'" id="back" @click="view='list'; load(true)">← 设备列表</button>
+      <h1>{{ title }}</h1>
+      <span v-if="result" class="push">站点时间 {{ time(result.serverTime) }}　UTC+8</span>
+      <template v-if="view!=='history'">
+        <select aria-label="刷新间隔" v-model="interval" @change="load()">
+          <option v-for="n in [1,2,5,10,30]" :value="n*1000">{{ n }} 秒刷新</option>
+        </select>
+        <button id="refresh" :disabled="loading" @click="load()">{{ error ? '重试' : '刷新' }}</button>
+      </template>
+    </div>
+    <div class="bar panel">
+      <template v-if="view==='list'">
+        <label>模块 <select id="module" v-model="list.module" @change="query">
+          <option value="">全部模块</option>
+          <option v-for="m in station.modules" :value="m">{{ names[m] }}</option>
+        </select></label>
+        <label>查找设备 <input id="keyword" type="search" v-model="list.keyword" maxlength="64" placeholder="输入名称或编号" @input="query"></label>
+      </template>
+      <template v-else>
+        <label>设备 <select id="device" :value="device" @change="view==='latest' ? latest($event.target.value) : (device=$event.target.value, changeDevice())">
+          <option v-for="id in devices">{{ id }}</option>
+        </select></label>
+        <template v-if="view==='latest' && result">
+          <strong>{{ result.name }}</strong> {{ result.busId }} 线路　从站 {{ result.slaveAddr }}
+        </template>
+        <template v-if="view==='history'">
+          <label>区块 <select id="block" v-model="history.block" @change="changeBlock">
+            <option v-for="b in blocks(device)">{{ b }}</option>
+          </select></label>
+          <label v-if="history.block==='C72'">回路 <select id="loop" v-model="loop" @change="query">
+            <option v-for="n in 6" :value="n">{{ n }}</option>
+          </select></label>
+          <label>测点 <select id="metric" v-model="history.metric" @change="query">
+            <option v-for="m in metrics[history.block]" :value="m">{{ names[m] }}</option>
+          </select></label>
+          <label>从（含）<input id="from" type="datetime-local" step="0.001" v-model="history.from" @input="query"></label>
+          <label>至（不含）<input id="to" type="datetime-local" step="0.001" v-model="history.to" @input="query"></label>
+          <select aria-label="每页条数" id="limit" v-model="history.limit" @change="query">
+            <option v-for="n in [2,10,20,50,100]" :value="n">每页 {{ n }} 批</option>
+          </select>
+          <button class="primary" id="query" @click="query">查询</button>
+          <button @click="latest(device)">返回详情</button>
+        </template>
+      </template>
+    </div>
+    <p v-if="error" role="alert">{{ error }}{{ view==='history' ? '' : '，实时刷新已停止' }}{{ result ? '。仅保留上次查询结果' : '' }}</p>
+    <p v-if="loading && !result" role="status">正在加载…</p>
+    <template v-if="result">
+      <section v-if="view==='list'" class="scroll">
+        <table v-if="result.items.length">
+          <thead><tr><th>设备名称 / 编号</th><th>模块</th><th>线路 / 从站</th><th>区块时效</th><th>最后有效时间</th><th></th></tr></thead>
+          <tbody><tr v-for="d in result.items" :key="d.deviceId" :class="{chosen:device===d.deviceId}">
+            <td><strong>{{ d.name }}</strong>　{{ d.deviceId }}</td><td>{{ names[d.module] }}</td>
+            <td>{{ d.busId }}　/　{{ d.slaveAddr }}</td>
+            <td><div v-for="b in d.blocks">{{ b.block }}　<span :class="!error && b.freshness">{{ status(b) }}</span></div></td>
+            <td><div v-for="b in d.blocks">{{ b.block }}　{{ time(b.lastValidAt) }}</div></td>
+            <td><button :data-id="d.deviceId" @click="latest(d.deviceId)">查看详情 →</button></td>
+          </tr></tbody>
+        </table>
+        <p v-else>没有匹配的设备，请调整模块或关键字。</p>
+      </section>
+
+      <template v-else-if="view==='latest'">
+        <div class="pairs">
+          <section v-for="b in result.blocks" :key="device+b.block" :data-block="b.block">
+            <div class="bar"><strong>{{ b.block }}</strong><b :class="!error && b.freshness">{{ status(b) }}</b>
+              <span class="push">{{ time(b.lastValidAt) }}</span></div>
+            <details>
+              <summary>样本核对　{{ b.ruleVersion }}</summary>
+              <code>sampleId　{{ b.sampleId ?? '尚未采集' }}</code>
+              <div class="words"><span v-for="d in b.reading.diagnostics">#{{ d.address }} {{ d.metricKey==='tempsign' ? '符号' : d.metricKey==='temperature' ? '幅值' : '' }} {{ d.rawUint16 }}</span></div>
+            </details>
+          </section>
+        </div>
+        <div v-if="result.module==='smoke'" class="cards">
+          <template v-for="b in result.blocks">
+            <section v-for="p in b.reading.points" :key="p.metric">
+              <strong>{{ names[p.metric] }}</strong>　{{ b.block }}
+              <h2 :data-metric="p.metric">{{ show(p.value) }} <small>{{ p.unit }}</small></h2>
+              <div>原始字 {{ show(p.raw) }}</div><p>{{ p.source }}</p>
+              <button :data-history="p.metric" @click="openHistory(b.block,p.metric)">查看历史 →</button>
+            </section>
+          </template>
+        </div>
+        <template v-else>
+          <section class="bar">
+            <strong>C00　设备状态字</strong>
+            <button v-for="p in block('C00').reading.points" :data-history="p.metric" @click="openHistory('C00',p.metric)">
+              #{{ p.address }}　{{ show(p.raw) }}　{{ p.hex }}　历史 ↗
+            </button>
+            <span>位语义待核</span>
+          </section>
+          <section class="scroll">
+            <table id="matrix">
+              <thead><tr><th>回路 / 位置</th><th v-for="key in metrics.C72">{{ names[key] }}</th></tr></thead>
+              <tbody><tr v-for="n in 6" :key="n" :class="{chosen:loop===n}">
+                <th><button :data-loop="n" @click="selectLoop(n)">{{ n }} 路</button>
+                  {{ result.loopLocations[n] || '位置未配置' }} {{ row(n)[0].enabled ? '' : '（停用）' }}</th>
+                <td v-for="p in row(n)">{{ show(p.raw) }}</td>
+              </tr></tbody>
+            </table>
+          </section>
+          <details class="panel" id="compare">
+            <summary>C72　第 {{ loop }} 路 · 原始字与旧版、协议对照</summary>
+            <div class="scroll"><table>
+              <thead><tr><th>测点</th><th>地址</th><th>原始字</th><th>旧版 short</th><th>旧版值</th><th>协议对照</th><th>来源</th><th></th></tr></thead>
+              <tbody><tr v-for="p in row(loop)">
+                <td>{{ names[p.metric] }}</td><td>{{ p.address }}</td><td>{{ show(p.raw) }}</td><td>{{ show(p.legacyShort) }}</td>
+                <td>{{ show(p.legacyValue) }} {{ p.legacyUnit }}</td><td>{{ show(p.comparisonValue) }}</td><td>{{ p.source }}</td>
+                <td><button :data-history="p.metric" @click="openHistory('C72',p.metric)">历史 ↗</button></td>
+              </tr></tbody>
+            </table></div>
+          </details>
+        </template>
+      </template>
+
+      <template v-else>
+        <section v-if="!result.items.length">所选时间范围没有采样记录。</section>
+        <template v-else>
+          <section v-if="trend.length">
+            <strong>本页趋势　{{ names[history.metric] }} · {{ result.items[0].points[0].unit || '原始字' }}</strong>
+            <span>　按采集时间升序，缺测不连线</span>
+            <div class="plot">
+              <i v-for="p in trend" :key="p.id" :data-sample="p.id" :title="time(p.at)+'　'+p.value"
+                 :style="{left:p.x+'%',top:p.y+'%'}"></i>
+            </div>
+            <div class="bar">{{ time(trend[0].at) }}<span class="push">{{ time(trend.at(-1).at) }}</span></div>
+          </section>
+          <section class="scroll">
+            <table id="records">
+              <thead><tr><th>采集时间 ↓ / 批次</th><th>原始字</th><th>工程值</th><th v-if="device && history.block==='C72'">旧版 / 协议</th><th>来源</th><th>样本核对</th></tr></thead>
+              <tbody><tr v-for="r in result.items" :key="r.sampleId" :data-sample="r.sampleId">
+                <td>{{ time(r.receivedAt) }}　#{{ r.blockSeq }}</td>
+                <template v-for="p in r.points">
+                  <td>{{ show(p.raw) }} {{ p.hex }}</td><td>{{ show(p.value) }} {{ p.unit }}</td>
+                  <td v-if="history.block==='C72'">{{ show(p.legacyValue) }} {{ p.legacyUnit }} / {{ show(p.comparisonValue) }}</td>
+                  <td>{{ p.source }}</td>
+                </template>
+                <td><details><summary>{{ r.ruleVersion }}</summary><code>sampleId　{{ r.sampleId }}</code>
+                  <span v-for="d in r.diagnostics">#{{ d.address }}　{{ d.rawUint16 }}　</span>
+                </details></td>
+              </tr></tbody>
+            </table>
+          </section>
+        </template>
+      </template>
+      <nav v-if="view!=='latest' && (pages.length>1 || result.nextCursor)" class="bar">
+        <button id="prev" :disabled="loading || pages.length===1" @click="turn(false)">上一页</button>
+        第 {{ pages.length }} 页
+        <button id="next" :disabled="loading || !result.nextCursor" @click="turn(true)">下一页</button>
+      </nav>
+    </template>
+  </main>
+</template>
+</body>
+</html>

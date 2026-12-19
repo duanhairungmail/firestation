@@ -28,8 +28,32 @@ interface SampleMapper {
             """)
     List<Binding> bindings();
 
+    // 关键字按字面子串匹配，百分号和下划线不充当通配符。设备标识的顺序与游标
+    // 比较使用同一列的排序规则，不在 Java 中按另一种语言环境重新排序。
+    @Select("""
+            <script>
+            SELECT device_id,name FROM device WHERE device_id &gt; #{after}
+            <if test="module != null">AND module=#{module}</if>
+            <if test="keyword != null">
+              AND (POSITION(LOWER(#{keyword}) IN LOWER(device_id)) &gt; 0
+                OR POSITION(LOWER(#{keyword}) IN LOWER(name)) &gt; 0)
+            </if>
+            ORDER BY device_id LIMIT #{size}
+            </script>
+            """)
+    List<DeviceName> devices(@Param("module") String module, @Param("keyword") String keyword,
+                             @Param("after") String after, @Param("size") int size);
+
+    @Select("SELECT name FROM device WHERE device_id=#{deviceId}")
+    String deviceName(String deviceId);
+
     @Select("SELECT device_id,loop_no FROM device_loop")
     List<Loop> loops();
+
+    record Setting(int number, int enabled, String location) {}
+
+    @Select("SELECT loop_no,enabled,location FROM device_loop WHERE device_id=#{deviceId}")
+    List<Setting> settings(String deviceId);
 
     @Select("SELECT profile_version,block_code,address,metric_key,scope_no,rule_version FROM point_definition")
     List<PointTable.Point> points();

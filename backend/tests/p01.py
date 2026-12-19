@@ -63,7 +63,7 @@ def exchange(conn, index, response, retained=False, *, before_reply=None):
 
 
 def run():
-    history = 'devices/S-A/history'
+    history = 'devices/S-A/frames'
     with mysql() as (db_port, sql), socket.socket() as listener:
         listener.bind((HOST, 0))
         mqtt_port = listener.getsockname()[1]
@@ -72,7 +72,7 @@ def run():
             with app(db_port, mqtt_port, mode) as client:
                 state = client.login()
                 assert state['modules'] == [module] and len(state['plans']) == 2
-                client.call(f'devices/{hidden}/history', status=404)
+                client.call(f'devices/{hidden}/frames', status=404)
                 client.call('session', 'DELETE', status=204)
                 client.call('station', status=401)
                 print('P01', state['stationId'], module, 'OK', flush=True)
@@ -93,7 +93,7 @@ def run():
                 for index, response in enumerate(REPLIES):
                     exchange(conn, index, response)
                 wait_for(lambda: all(p['freshSampleId'] for p in client.call('station')['plans']))
-                rows = client.call(history) + client.call('devices/C-A/history')
+                rows = client.call(history) + client.call('devices/C-A/frames')
                 assert len(rows) == 4
                 for row in rows:
                     frame = base64.b64decode(row['rawFrame']).hex()

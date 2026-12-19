@@ -200,6 +200,43 @@ public final class SampleStore implements SampleWriter {
         }
     }
 
+    /** 查询时的启用标记随本页一并读取。历史采样没有持久化该标记，不据此删掉原始字。 */
+    private Map<Integer, Boolean> settings(List<SampleMapper.Setting> rows) {
+        var settings = rows.stream()
+                .collect(Collectors.toUnmodifiableMap(SampleMapper.Setting::number, s -> s.enabled() == 1));
+        if (settings.size() != 6) throw new IllegalStateException("device_loop 台账不完整");
+        return settings;
+    }
+
+    @Override public DevicePage devices(String module, String keyword, String after, int limit) {
+        try (var session = snapshot()) {
+            var mapper = session.getMapper(SampleMapper.class);
+            var rows = mapper.devices(module, keyword, after, limit + 1);
+            if (rows.isEmpty()) return new DevicePage(List.of(), List.of(), null);
+            boolean more = rows.size() > limit;
+            if (more) rows = rows.subList(0, limit);
+            // 列表只需要指针指向的批次元信息。按整页读取，避免逐台查库或装配几千个测点。
+            var ids = rows.stream().map(DeviceName::deviceId).collect(Collectors.toSet());
+            return new DevicePage(rows, mapper.latest(ids), more ? rows.getLast().deviceId() : null);
+        }
+    }
+
+    @Override public Snapshot snapshot(Device device) {
+        try (var session = snapshot()) {
+            var mapper = session.getMapper(SampleMapper.class);
+            String id = device.id();
+            String name = Objects.requireNonNull(mapper.deviceName(id), "设备台账缺失");
+            var batches = load(mapper, mapper.latest(Set.of(id)), null);
+            if (!device.module().equals("current")) return new Snapshot(name, batches, Map.of(), Map.of());
+            // 同一次 SELECT 读取启用标志与位置。按本设备的回路号关联，避免依赖 SQL 行序，
+            // 也避免把今天的安装位置写进历史批次，误当成采样时的现场记录。
+            var rows = mapper.settings(id);
+            var locations = rows.stream().filter(r -> r.location() != null && !r.location().isBlank())
+                    .collect(Collectors.toUnmodifiableMap(SampleMapper.Setting::number, SampleMapper.Setting::location));
+            return new Snapshot(name, batches, settings(rows), locations);
+        }
+    }
+
     @Override public List<Batch> latest(Set<String> ids) {
         if (ids.isEmpty()) return List.of();
         for (String id : ids) {
@@ -212,6 +249,14 @@ public final class SampleStore implements SampleWriter {
     }
 
     @Override public Page history(Filter f, Cursor cursor, int limit) {
+        return history(f, cursor, limit, false);
+    }
+
+    @Override public Page completeHistory(Filter f, Cursor cursor, int limit) {
+        return history(f, cursor, limit, true);
+    }
+
+    private Page history(Filter f, Cursor cursor, int limit, boolean complete) {
         var definitions = points.require(f.deviceId(), f.block());
         if (limit < 1 || limit > 100 || f.from() >= f.to() || (cursor != null && !cursor.filter().equals(f))
                 || (f.loopNo() != null && (!"C72".equals(f.block()) || f.loopNo() < 1 || f.loopNo() > 6))
@@ -228,7 +273,10 @@ public final class SampleStore implements SampleWriter {
                 Sample end = rows.getLast();
                 next = new Cursor(f, ceiling, end.receivedAt(), end.blockSeq(), end.sampleId());
             }
-            return new Page(load(mapper, rows, f), next);
+            // 两种读法使用完全相同的页键。阶段 02 的原始明细查询可直接投影，
+            // 工程量接口必须先交给版本换算器核对整帧，即便只展示一个测点。
+            var settings = complete && "C72".equals(f.block()) ? settings(mapper.settings(f.deviceId())) : Map.<Integer, Boolean>of();
+            return new Page(load(mapper, rows, complete ? null : f), next, settings);
         }
     }
 

@@ -60,13 +60,13 @@ def run():
                 exchange(conn, 1, REPLIES[1], before_reply=offline)
                 wait_for(lambda: client.call('station')['pausedBuses'] == ['L1'])
                 assert all(p['freshSampleId'] is None for p in client.call('station')['plans'])
-                client.call('devices/S-A/history', status=503)
+                client.call('devices/S-A/frames', status=503)
                 assert not select.select([conn], [], [], .5)[0], '断库仍在下发'
                 print('D07 paused', int(time.time()*1000), flush=True)
                 resume()
                 exchange(conn, 0, REPLIES[0])
                 wait_for(lambda: client.call('station')['plans'][0]['freshSampleId'])
-                rows = client.call('devices/S-A/history')
+                rows = client.call('devices/S-A/frames')
                 assert rows[0]['block'] == 'S01' and rows[0]['blockSeq'] == 4
                 assert query("SELECT block_seq FROM latest_block WHERE block_code='S14'") == '3'
                 assert query("SELECT COUNT(*) FROM sample_batch") == '11'

@@ -55,6 +55,27 @@ class RequestSlotTest {
         slot.release();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void damagedC72WaitsForDeadlineAndGuard(boolean bounded) throws InterruptedException {
+        var line = new RequestSlot("L1", bounded, now::get);
+        var c72 = new PollPlan("L1","C-A","current",2,3,72,65,"C72","CURRENT-RAW-R1","test",200,100,50,300);
+        var ctx = line.begin(run,1,c72,1,id());
+        byte[] shortFrame = Arrays.copyOf(hex("020382"),133);
+        assertEquals("SHORT_FRAME",line.receive(1,now.get(),0,shortFrame));
+        now.set(ctx.deadlineNanos());
+        assertEquals(bounded ? "DAMAGED_C72" : "TIMEOUT", line.take(true).reason());
+        line.release();
+        assertEquals(50*MS, line.delay(plan(0,6)));
+        now.addAndGet(50*MS);
+        assertEquals(0,line.delay(plan(0,6)));
+        if (bounded) {
+            var next = line.begin(run,1,c72,2,id());
+            now.set(next.deadlineNanos());
+            assertEquals("TIMEOUT",line.take(true).reason());
+        }
+    }
+
     @Test void t03NoiseCannotMoveDeadline() throws InterruptedException {
         var ctx = begin(A, 1);
         var cases = Map.of("09030c0000", "WRONG_SLAVE", "02040c0000", "WRONG_FUNCTION",

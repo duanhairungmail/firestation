@@ -43,6 +43,21 @@
         </dependency>
     </dependencies>
     <build>
+        <!-- 只打包本地 Vue 浏览器发行版和许可证。模拟站运行时不访问 CDN，
+             也不装入第三阶段桌面前端的模拟数据、路由或控制逻辑。 -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>../frontend/node_modules/vue</directory>
+                <targetPath>static/vue</targetPath>
+                <includes>
+                    <include>dist/vue.global.prod.js</include>
+                    <include>LICENSE</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

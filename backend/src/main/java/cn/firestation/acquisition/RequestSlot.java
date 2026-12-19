@@ -27,6 +27,8 @@ final class RequestSlot {
     private RequestContext current;
     private Decision result;
     private boolean taken;
+    // 仅在当前槽记录，不能用累计的噪声计数判断下一笔请求是否见过坏帧。
+    private boolean damagedC72;
     private boolean stopped;
 
     synchronized void stop() {
@@ -68,6 +70,7 @@ final class RequestSlot {
     synchronized RequestContext begin(String runId, long generation, PollPlan plan, long seq, String requestId) {
         if (stopped) return null;
         if (delay(plan) != 0) throw new IllegalStateException("隔离中或同形响应未消歧");
+        damagedC72 = false;
         long start = clock.getAsLong();
         current = new RequestContext(requestId, runId, generation, plan, seq, System.currentTimeMillis(),
                 start, start + MILLISECONDS.toNanos(plan.timeoutMs()));
@@ -100,6 +103,15 @@ final class RequestSlot {
         } else if (check == FrameValidator.Result.VALID) {
             decide("CLAIMED", new DecodedFrame(current, nanos, millis, bytes));
         } else {
+            // 有界模拟台架的 C72 坏帧不提前结束请求，截止前仍可认领正确帧。
+            // 限定本从站 03、完整长度坏 CRC 或少一个字，绝不以其他设备的噪声解除跳站。
+            if (bounded && "C72".equals(p.blockCode()) && bytes.length >= 3
+                    && Byte.toUnsignedInt(bytes[0]) == p.slave() && bytes[1] == 3) {
+                int size = p.count() * 2;
+                int declared = Byte.toUnsignedInt(bytes[2]);
+                damagedC72 |= (check == FrameValidator.Result.BAD_CRC && bytes.length == size + 5)
+                        || (bytes.length == size + 3 && (declared == size || declared == size - 2));
+            }
             return reject(check.name());
         }
         return null;
@@ -117,6 +129,9 @@ final class RequestSlot {
     }
 
     private void decide(String reason, DecodedFrame frame) {
+        // 两个截止路径（迟到回调、等待线程）作同一裁决。无响应、无界线路沿用超时跳站。
+        // DAMAGED_C72 无可提交帧，release 仍对整线执行 G，随后才可发不同长度的 C00。
+        if (damagedC72 && "TIMEOUT".equals(reason)) reason = "DAMAGED_C72";
         result = new Decision(reason, frame);
         notifyAll();
     }

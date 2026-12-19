@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>剩余电流 · 六回路只读核对</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6fa;color:#142f4d;font:15px/1.55 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102f51;color:white;padding:18px 4%}
+h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:17px}header p{color:#c0d7ee;font-size:14px}
+main,form,#notice{width:92%;max-width:1320px;margin:16px auto}
+section{background:white;border:1px solid #dae4ee;border-radius:10px;padding:15px 20px;margin:14px 0}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+button,input,select{font:inherit;border:1px solid #bdd0e1;border-radius:5px;padding:5px 12px;background:white;color:inherit}
+button,select{cursor:pointer}button.primary{background:#1164ae;color:white;border-color:#1164ae}button:disabled{cursor:default;opacity:.5}
+.push{margin-left:auto}small,.meta{font-size:13px;color:#50677d;overflow-wrap:anywhere}
+.meta{margin:6px 0}strong{color:#995200}.FRESH{color:#00725d}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{text-align:right;padding:6px 12px;border-bottom:1px solid #e1ebf3}
+th{background:#eaf2fa;font-weight:500}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#eaf2fa}
+td:last-child.source{text-align:left;font-size:13px;color:#50677d}
+#matrix td{font-weight:600}#status b{font-size:18px;margin-right:20px}
+#notice{color:#9e3e14}#comparison{margin-top:10px}code{font-size:13px}
+</style>
+</head>
+<body>
+<header><h1>剩余电流 · 六回路只读核对</h1><p>模拟站　/　原始字为 UINT16　/　倍率对照仅供核验，协议单位待核</p></header>
+<p id="notice" role="status"></p>
+<form hidden><label>管理员口令 <input type="password" required autocomplete="current-password"></label> <button class="primary">登录</button></form>
+<main hidden>
+<div class="row"><label>装置 <select id="device"></select></label><button id="refresh" class="primary">刷新数据</button>
+<small id="stamp"></small><button id="logout" class="push">退出</button></div>
+<section>
+<div class="row"><h2>C72　六回路原始字</h2><strong id="loopState"></strong></div>
+<p id="loopTime" class="meta"></p>
+<div class="scroll"><table><thead><tr><th>回路</th><th>总漏电流</th><th>阻性漏电流</th><th>功率因数</th><th>基波</th><th>3 次</th><th>5 次</th><th>7 次</th><th>9 次</th></tr></thead><tbody id="matrix"></tbody></table></div>
+</section>
+<section>
+<div class="row"><h2>C00　设备状态原字</h2><strong id="wordState"></strong><div id="status" class="row push"></div></div>
+<p id="wordTime" class="meta"></p>
+</section>
+<section>
+<div class="row"><h2>历史批次与倍率对照</h2><select id="block" aria-label="区块"><option>C72</option><option>C00</option></select>
+<select id="loop" aria-label="回路"></select><small>最近 50 批</small>
+<button class="push" id="newer">上一批</button><span id="page"></span><button id="older">下一批</button></div>
+<p id="batch" class="meta"></p>
+<div class="scroll"><table id="comparison"></table></div>
+</section>
+</main>
+<script src="current.js"></script>
+</body>
+</html>

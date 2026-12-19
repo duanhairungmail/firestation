@@ -2,6 +2,8 @@ package cn.firestation.storage;
 
 import cn.firestation.acquisition.FrameValidator;
 import cn.firestation.acquisition.DecodedFrame;
+import cn.firestation.current.CurrentDecoder;
+import cn.firestation.smoke.SmokeDecoder;
 import cn.firestation.station.ReadPlan;
 import cn.firestation.station.ReadPlan.Block;
 import cn.firestation.station.StationCatalog;
@@ -33,23 +35,15 @@ final class PointTable {
         String version = plan.device().profile();
         Block block = plan.block();
         switch (block) {
-            case S01 -> list.add(new Point(version, "S01", 1, "smokeline", 0, version));
-            case S14 -> {
-                String[] keys = {"tempsign", "temperature", "humidity", "voltage"};
-                for (int i = 0; i < keys.length; i++) list.add(new Point(version, "S14", 14+i, keys[i], 0, version));
+            case S01, S14 -> {
+                for (var register : SmokeDecoder.registers(block)) {
+                    list.add(new Point(version, block.name(), register.address(), register.metric(), 0, version));
+                }
             }
-            case C00 -> {
-                for (int i : List.of(4, 5)) list.add(new Point(version, "C00", i, "statusWord"+i, 0, version));
-            }
-            case C72 -> {
-                // 前三组按指标连续排列，后五项按回路连续排列。未启用的回路仍占原来的位置。
-                String[] keys = {"totalLeakage", "resistiveLeakage", "powerFactor", "fundamental", "h3", "h5", "h7", "h9"};
-                for (int n = 1; n <= 6; n++) {
-                    int base = 93 + 5 * (n - 1);
-                    int[] addresses = {74+n, 80+n, 86+n, base, base+1, base+2, base+3, base+4};
-                    for (int i = 0; i < keys.length; i++) {
-                        list.add(new Point(version, "C72", addresses[i], keys[i], n, version));
-                    }
+            case C00, C72 -> {
+                for (var register : CurrentDecoder.registers(block)) {
+                    list.add(new Point(version, block.name(), register.address(), register.metric(),
+                            register.scope(), version));
                 }
             }
         }
@@ -76,7 +70,7 @@ final class PointTable {
 
     /** 只接受原计划对应的完整帧。超时由调度器使用单调时钟仲裁，不用墙钟毫秒差推断。 */
     List<Value> decode(Sample s, DecodedFrame response) {
-        var definitions = require(s.deviceId(), s.block());
+        require(s.deviceId(), s.block());
         var plan = plans.get(new Key(s.deviceId(), s.block()));
         var d = plan.device();
         var block = plan.block();
@@ -87,17 +81,7 @@ final class PointTable {
         }
         // 实时链路复用已认领帧的字数组。独立写库用例只有 Sample，需在这里完成同样的校验。
         int[] words = response == null ? FrameValidator.decode(plan, s.rawFrame()) : response.words();
-        var result = new ArrayList<Value>(definitions.size());
-        for (Point p : definitions) {
-            // 跳过站号、功能码、数据长度，以原始起点定位。C72 的前三个空位不能先删掉。
-            int raw = FrameValidator.wordAt(words, block.start, p.address());
-            boolean smoke = d.module().equals("smoke");
-            if (smoke && raw > switch (p.address()) { case 1 -> 1000; case 14 -> 1; default -> 9999; }) {
-                throw new IllegalArgumentException("极早期原值越界 address=" + p.address());
-            }
-            result.add(new Value(s.sampleId(), p.scope(), p.metric(), p.address(), raw, p.rule(),
-                    smoke ? "VALID" : "RAW_ONLY"));
-        }
-        return List.copyOf(result);
+        if ("smoke".equals(d.module())) return SmokeDecoder.decode(plan, s, words);
+        return CurrentDecoder.decode(plan, s, words);
     }
 }

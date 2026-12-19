@@ -1,6 +1,7 @@
 package cn.firestation.acquisition;
 
 import cn.firestation.acquisition.MqttTransport.Session;
+import cn.firestation.smoke.SmokeDecoder;
 import cn.firestation.station.ReadPlan;
 import cn.firestation.station.StationCatalog;
 import cn.firestation.station.StationConfig;
@@ -36,6 +37,7 @@ public final class PollCoordinator {
     private final String runId = UUID.randomUUID().toString();
     private final StationConfig config;
     private final boolean boundedResidual;
+    private final boolean pollingEnabled;
     private final List<BusWorker> workers;
     // 站端不支持热加载。版本覆盖安装模式、物理口、主题、点表和计时，口令没有进入配置对象。
     private final String configVersion;
@@ -44,13 +46,17 @@ public final class PollCoordinator {
     private final SampleWriter writer;
     private final ScheduledExecutorService executor;
     private final Set<String> paused = ConcurrentHashMap.newKeySet();
-    private final ConcurrentMap<ReadPlan, Confirmation> confirmed = new ConcurrentHashMap<>();
+    // 每个区块仅保留一条不可变记录。即使从未成功，查询也能区分尚未发送与已超时。
+    private final ConcurrentMap<ReadPlan, Attempt> attempts = new ConcurrentHashMap<>();
+    private record Attempt(long sentAt, String result, Confirmation valid) {}
 
     /** 内存只记录本会话的提交证明，启动时绝不从历史恢复在线状态。 */
-    private record Confirmation(Session session, String sampleId, long receivedNanos) {}
+    private record Confirmation(Session session, String sampleId, long receivedNanos, String failure) {}
 
     public PollCoordinator(StationCatalog catalog, MqttTransport mqtt, SampleWriter writer,
-                           @Value("${simulation.bounded-residual:true}") boolean boundedResidual) {
+                           @Value("${simulation.bounded-residual:true}") boolean boundedResidual,
+                           @Value("${simulation.polling-enabled:true}") boolean pollingEnabled) {
+        this.pollingEnabled = pollingEnabled;
         this.boundedResidual = boundedResidual;
         this.catalog = catalog;
         this.config = catalog.config();
@@ -69,11 +75,16 @@ public final class PollCoordinator {
         executor.scheduleWithFixedDelay(mqtt::ensureConnected, 0, 2, SECONDS);
         log.info("采集参数 version={} P={} T={} G={} E={} ms bounded={}", configVersion, config.periodMs(),
                 config.timeoutMs(), config.guardMs(), config.expiryMs(), boundedResidual);
-        workers.forEach(executor::execute);
+        // 隔离验收时可只建立订阅而不启动定时轮询，便于独立统计 HTTP 查询产生的下行。
+        // 此开关仅在启动时读取，不提供通过页面或站内接口启停采集的途径。
+        if (pollingEnabled) workers.forEach(executor::execute);
+        else log.warn("模拟站定时轮询已关闭，保留 MQTT 订阅与只读查询");
     }
 
     public String runId() { return runId; }
-    public record Status(boolean connected, Set<String> pausedBuses, Map<ReadPlan, String> fresh) {}
+    public record Observation(String sampleId, long ageMs, String failure, long lastAttemptAt, String lastResult) {}
+    public record Status(boolean connected, Set<String> pausedBuses, Map<ReadPlan, String> fresh,
+                         Map<ReadPlan, Observation> observations) {}
 
     /** 一次查询只读取一个会话和一个时刻，防止重连瞬间出现“已离线但部分块仍新鲜”。 */
     public Status status() {
@@ -81,14 +92,24 @@ public final class PollCoordinator {
         long now = System.nanoTime();
         var faults = Set.copyOf(paused);
         var fresh = new HashMap<ReadPlan, String>();
-        confirmed.forEach((plan, last) -> {
+        var observations = new HashMap<ReadPlan, Observation>();
+        attempts.forEach((plan, attempt) -> {
+            var last = attempt.valid();
+            if (last == null) {
+                observations.put(plan, new Observation(null, 0, null, attempt.sentAt(), attempt.result()));
+                return;
+            }
             long age = now - last.receivedNanos;
+            observations.put(plan, new Observation(last.sampleId, NANOSECONDS.toMillis(Math.max(0, age)),
+                    last.failure, attempt.sentAt(), attempt.result()));
+            // 阶段 04 的站点摘要只证明本会话曾在有效期内成功提交。
+            // 详情另外检查该批之后最近一次尝试的结果，不能以失败时刻重置样本年龄。
             if (last.session == session && !faults.contains(plan.busId()) && age >= 0
                     && age < MILLISECONDS.toNanos(config.expiryMs())) {
                 fresh.put(plan, last.sampleId);
             }
         });
-        return new Status(session != null, faults, Map.copyOf(fresh));
+        return new Status(session != null, faults, Map.copyOf(fresh), Map.copyOf(observations));
     }
 
     @PreDestroy
@@ -97,7 +118,7 @@ public final class PollCoordinator {
         executor.shutdown();
         workers.forEach(worker -> worker.slot.stop());
         if (!executor.awaitTermination(8, SECONDS)) log.warn("退出时仍有未结束的任务 runId={}", runId);
-        confirmed.clear();
+        attempts.clear();
     }
 
     /** 每轮直接遍历台账生成的不可变有序清单，不为每次周期到期分配一份队列。 */
@@ -234,7 +255,8 @@ public final class PollCoordinator {
 
         private void pause(String requestId, Sample sample, RuntimeException error) {
             if (!paused.add(bus.id())) return;
-            plans.forEach(confirmed::remove);
+            // 暂停使整线的有效证明失效。探测恢复本身不能把旧样本重新标成 FRESH。
+            plans.forEach(attempts::remove);
             gapStart = System.currentTimeMillis();
             failedRequest = requestId;
             uncertain = sample;
@@ -271,6 +293,10 @@ public final class PollCoordinator {
             if (executor.isShutdown() || mqtt.current() != session) return false;
             var ctx = slot.begin(runId, session.generation, snapshot, seq, requestId);
             if (ctx == null) return false; // 停止与登记同时发生，停止先获得线路锁。
+            // 在途只改变最近尝试，保留上一笔已完成结果对时效的影响。失败后重试
+            // 也必须等新事务成功才能恢复有效，不能因为又发出了一笔就解除失败。
+            attempts.compute(plan, (key, prior) -> new Attempt(ctx.sentAt(), "IN_FLIGHT",
+                    prior == null ? null : prior.valid()));
             boolean published = false;
             try {
                 if (!executor.isShutdown()) {
@@ -295,8 +321,17 @@ public final class PollCoordinator {
                     if ("TIMEOUT".equals(outcome)) timeouts++;
                     report(requestId, outcome, ctx.sentAt(), 1);
                 }
+                if (!"COMMITTED".equals(outcome)) {
+                    String failure = outcome;
+                    attempts.compute(plan, (key, prior) -> {
+                        var last = prior == null ? null : prior.valid();
+                        return new Attempt(ctx.sentAt(), failure, last == null ? null :
+                                new Confirmation(last.session, last.sampleId, last.receivedNanos, failure));
+                    });
+                }
                 flushRejects(requestId);
-                // 只有超时或结果未知时才跳过该设备其余块。明确异常不能妨碍读取其他块。
+                // 完全无响应或发布结果未知时跳站。明确异常或有界台架 DAMAGED_C72
+                // 仍须经过 slot.release 和下一计划的隔离检查，不能直接发送或自动拆读。
                 return !outcome.equals("TIMEOUT") && !outcome.equals("SEND_UNKNOWN");
             } finally {
                 slot.release();
@@ -309,11 +344,26 @@ public final class PollCoordinator {
         private String commit(Session session, ReadPlan plan, DecodedFrame frame) {
             var sample = frame.sample();
             try {
+                // 阶段 08 只在隔离台架开启 DEBUG。计时覆盖解码复核和完整事务返回，
+                // 与 BUS_END 的接收至释放耗时分开，避免将排队和日志开销算进提交。
+                long beforeCommit = System.nanoTime();
                 var receipt = writer.commit(frame);
+                log.debug("BUS_COMMIT request={} duration={}", sample.requestId(), System.nanoTime() - beforeCommit);
                 // 即使提交途中重连也要保留事务结果。status 按会话对象核对，不会给新会话续期。
-                if (receipt.latest()) confirmed.put(plan, new Confirmation(session, receipt.sampleId(), frame.receivedNanos()));
+                if (receipt.latest()) {
+                    attempts.put(plan, new Attempt(sample.sentAt(), "COMMITTED",
+                            new Confirmation(session, receipt.sampleId(), frame.receivedNanos(), null)));
+                } else {
+                    // 迟提交的批次可进入历史，但不能给更高序号的指针提供在线证明。
+                    attempts.put(plan, new Attempt(sample.sentAt(), "SUPERSEDED", null));
+                }
                 accepted++;
                 return "COMMITTED";
+            } catch (SmokeDecoder.OutOfRange invalid) {
+                // 事件与原请求关联，便于用隔离网关留存的测试帧逐字复查。拒收帧不进入有效历史。
+                String reason = "SMOKE_RANGE_" + invalid.address();
+                report(sample.requestId(), reason, sample.sentAt(), 1);
+                return reason;
             } catch (IllegalArgumentException invalid) {
                 report(sample.requestId(), "INVALID_SAMPLE", sample.sentAt(), 1);
                 return "INVALID_SAMPLE";

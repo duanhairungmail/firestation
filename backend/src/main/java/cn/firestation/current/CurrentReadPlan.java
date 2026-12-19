@@ -6,11 +6,14 @@ import java.util.List;
 
 /** 六回路共用一个从站。先读回路区，再读设备状态区，不按回路重复下发整块。 */
 public final class CurrentReadPlan {
+    public static final String VERSION = "CURRENT-RAW-R1";
     private CurrentReadPlan() {}
 
     public static List<Block> blocks(Device device) {
-        if (!"CURRENT-RAW-R1".equals(device.profile()) || !List.of(1, 2, 3, 4, 5, 6).equals(device.loops())) {
-            throw new IllegalArgumentException(device.id() + " 剩余电流点表 profile 应为 CURRENT-RAW-R1，loops 应为 1～6");
+        // SIM-C6 仅标识本期六回路模拟装置，不推断真实厂家型号，也不允许未知型号试读。
+        if (!"current".equals(device.module()) || !"SIM-C6".equals(device.model()) || !VERSION.equals(device.profile())
+                || !List.of(1, 2, 3, 4, 5, 6).equals(device.loops())) {
+            throw new IllegalArgumentException(device.id() + " 仅支持 current / SIM-C6 / " + VERSION + "，loops 应为 1～6");
         }
         return List.of(Block.C72, Block.C00);
     }

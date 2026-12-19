@@ -1,0 +1,46 @@
+/* 固定站点标识始终可见。区块状态同时用文字说明，颜色只作辅助。 */
+* { box-sizing: border-box }
+[v-cloak] { display:none }
+body { margin:0; background:#eef3fa; color:#425979; font:14px/1.7 "Microsoft YaHei",sans-serif; font-variant-numeric:tabular-nums }
+header,.bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+header { position:sticky; top:0; z-index:4; padding:14px 4%; background:#10294a; color:#c7dcfa; box-shadow:0 2px 10px #132d521a }
+header strong { color:white; font-size:19px }
+.badge { color:#ffe19b; background:#493e30; border:1px solid #9a733a; border-radius:5px; padding:2px 10px }
+.push,#logout { margin-left:auto }
+main { width:94%; max-width:1500px; margin:24px auto 60px }
+main,.login { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) }
+.login,section,.panel { background:white; border:1px solid #d9e3f1; border-radius:10px; padding:18px 22px; box-shadow:0 3px 10px #23436706 }
+.login { width:min(390px,92%); margin:12vh auto; padding:36px }
+.login input { display:block; margin-top:6px; width:100% }
+h1,strong,b,h2 { color:#102c54 }
+h1 { font-size:23px; margin:0 }
+h2 { font-size:30px; margin:12px 0; color:#1259ad }
+small { font-size:14px; color:#567293 }
+button,input,select { font:inherit; padding:6px 10px; color:inherit; border-radius:6px; border:1px solid #c5d3e6; background:white; max-width:100% }
+button,summary { cursor:pointer; color:#1259ad }
+button:hover,button:focus-visible,tr.chosen button,.primary { color:white; background:#155eb8; border-color:#155eb8 }
+button:disabled { opacity:.55; cursor:default }
+.scroll { overflow-x:auto; padding:0 }
+.scroll p { margin:22px }
+table { width:100%; border-collapse:separate; border-spacing:0; white-space:nowrap; text-align:left }
+th,td { padding:12px 16px; border-bottom:1px solid #e6edf6; background:white }
+thead th { background:#f6f9fd }
+tr.chosen>* { background:#e4f0ff }
+#matrix { min-width:980px; text-align:center }
+#matrix th:first-child { text-align:left; position:sticky; left:0; z-index:1; box-shadow:2px 0 4px #223f6210; white-space:normal; overflow-wrap:anywhere; width:225px }
+#matrix button { margin-right:8px }
+summary { padding:6px 0 }
+code { display:block; overflow-wrap:anywhere }
+.words { display:flex; gap:6px 16px; flex-wrap:wrap }
+.pairs,.cards { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.cards { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.cards p { min-height:48px }
+.FRESH { color:#00745f }
+.LAST_KNOWN,.UNKNOWN { color:#865700 }
+.STALE,[role=alert] { color:#aa361e }
+[role=alert] { background:#fff1e5; padding:12px; margin:0 }
+nav { justify-content:center }
+.plot { height:130px; position:relative; margin:12px 0; background:repeating-linear-gradient(#e1eaf8 0 1px,#f6f9ff 1px 32px) }
+.plot i { width:10px; height:10px; position:absolute; transform:translate(-50%,-50%); border-radius:50%; background:#1268c9 }
+@media(max-width:1020px) { .cards { grid-template-columns:repeat(2,minmax(0,1fr)) } .pairs { grid-template-columns:1fr } }
+@media(max-width:540px) { .cards { grid-template-columns:1fr } .push { margin:0 } }
