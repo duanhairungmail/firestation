@@ -22,6 +22,9 @@ node_modules/
 /frontend/.electron/
 /frontend/.electron-gyp/
 
+# 项目根目录下的本地测试
+/test/
+
 # 前后端验收脚本随源码跟踪，忽略 Python 运行缓存
 __pycache__/
 *.pyc
@@ -59,6 +62,10 @@ hs_err_pid*
 replay_pid*
 *.hprof
 *.dmp
+
+# 项目文档与后端验收报告
+/docs/
+/backend/docs/
 
 # 本地归档
 *.zip

@@ -1,0 +1,95 @@
+package cn.firestation.station;
+
+import cn.firestation.current.CurrentReadPlan;
+import cn.firestation.smoke.SmokeReadPlan;
+import cn.firestation.station.StationConfig.Bus;
+import cn.firestation.station.StationConfig.Device;
+
+import java.util.*;
+
+/**
+ * 把配置一次性编译成只读台账。菜单、查询白名单与轮询计划从同一份台账产生，
+ * 防止某个入口自行解释安装模式，意外展示另一模块的历史或生成跨模块任务。
+ */
+public final class StationCatalog {
+    private final StationConfig config;
+    private final List<String> modules;
+    private final List<ReadPlan> plans;
+
+    public StationCatalog(StationConfig config) {
+        this.config = config;
+        modules = switch (Objects.toString(config.mode(), "")) {
+            case "S" -> List.of("smoke");
+            case "C" -> List.of("current");
+            case "SC" -> List.of("smoke", "current");
+            default -> throw new IllegalArgumentException("station.mode 仅支持 S、C、SC");
+        };
+        String prefix = switch (Objects.toString(config.database(), "")) {
+            case "mysql" -> "W-";
+            case "opengauss" -> "K-";
+            default -> throw new IllegalArgumentException("station.database 仅支持 mysql/opengauss");
+        };
+        check((prefix + config.mode()).equals(config.id()), "station.id 与 mode/database 不符");
+        check(config.simulation(), config.id() + " 必须启用 simulation");
+        check(("firestation_sim_" + config.mode().toLowerCase(Locale.ROOT)).equals(config.schema()),
+                config.id() + " database/schema 必须使用对应模拟库");
+        check(validPort(config.dbPort()) && validPort(config.brokerPort()) && config.dbPort() != config.brokerPort(),
+                config.id() + " db-port/broker-port 配置错误");
+        check(config.timeoutMs() > 0 && config.guardMs() > 0 && config.periodMs() > 0 &&
+                config.expiryMs() >= config.periodMs() && config.expiryMs() > config.timeoutMs(),
+                config.id() + " period-ms/timeout-ms/guard-ms 必须为正，expiry-ms 应覆盖周期并超过超时");
+        plans = compilePlans();
+    }
+
+    private List<ReadPlan> compilePlans() {
+        var lines = new HashSet<String>();
+        var ports = new HashSet<String>();
+        var topics = new HashSet<String>();
+        var ids = new HashSet<String>();
+        var enabled = new HashSet<String>();
+        var result = new ArrayList<ReadPlan>();
+        for (Bus bus : config.buses()) {
+            check(validId(bus.id()) && lines.add(bus.id()), "bus.id 缺失或重复 " + bus.id());
+            check(bus.gateway() != null && bus.gateway().matches("sim-[a-z0-9-]{1,24}") && bus.port() > 0
+                    && ports.add(bus.gateway() + "/" + bus.port()), bus.id() + " gateway/port 非模拟网关或物理口重复");
+            // 精确匹配同时排除通配符、方向反接、现场主题和模糊的多串口映射。
+            String prefix = "firetopic/" + bus.gateway() + "/";
+            check((prefix + "up").equals(bus.up()) && (prefix + "down").equals(bus.down())
+                    && topics.add(bus.up()) && topics.add(bus.down()), bus.id() + " up/down 主题归属不唯一或方向错误");
+            check(!bus.devices().isEmpty(), bus.id() + " devices 缺失");
+            var slaves = new HashSet<Integer>();
+            for (Device d : bus.devices().stream().sorted(Comparator.comparingInt(Device::slave)).toList()) {
+                String object = bus.id() + "/" + d.id();
+                check(validId(d.id()) && ids.add(d.id()), object + " device.id 非法或重复");
+                check(d.slave() >= 1 && d.slave() <= 247 && slaves.add(d.slave()),
+                        object + " slave=" + d.slave() + " 越界或同线冲突");
+                check(d.module() != null && modules.contains(d.module()), object + " module 未启用");
+                enabled.add(d.module());
+                var blocks = switch (d.module()) {
+                    case "smoke" -> SmokeReadPlan.blocks(d);
+                    case "current" -> CurrentReadPlan.blocks(d);
+                    default -> throw new IllegalArgumentException(object + " module 未知");
+                };
+                for (var block : blocks) result.add(new ReadPlan(bus.id(), d, block));
+            }
+        }
+        check(enabled.containsAll(modules), config.id() + " buses/devices 未覆盖启用模块 " + modules);
+        return List.copyOf(result);
+    }
+
+    private static boolean validPort(int port) {
+        return port > 0 && port <= 65535;
+    }
+
+    private static boolean validId(String id) {
+        return id != null && id.matches("[A-Z0-9][A-Z0-9_-]{0,31}");
+    }
+
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new IllegalArgumentException(message);
+    }
+
+    public StationConfig config() { return config; }
+    public List<String> modules() { return modules; }
+    public List<ReadPlan> plans() { return plans; }
+}

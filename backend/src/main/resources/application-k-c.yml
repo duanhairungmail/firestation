@@ -1,0 +1,18 @@
+station:
+  database: opengauss
+  db-port: 15432
+  id: K-C
+  mode: C
+  schema: firestation_sim_c
+  buses:
+    - id: L1
+      gateway: sim-c
+      port: 1
+      up: firetopic/sim-c/up
+      down: firetopic/sim-c/down
+      devices:
+        - id: C-A
+          module: current
+          slave: 2
+          profile: CURRENT-RAW-R1
+          loops: [1, 2, 3, 4, 5, 6]

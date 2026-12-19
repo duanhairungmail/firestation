@@ -1,0 +1,21 @@
+station:
+  id: W-SC
+  mode: SC
+  schema: firestation_sim_sc
+  buses:
+    - id: L1
+      gateway: sim-a
+      port: 1
+      up: firetopic/sim-a/up
+      down: firetopic/sim-a/down
+      devices:
+        - id: S-A
+          module: smoke
+          slave: 1
+          profile: SMOKE-V15-R1
+          loops: []
+        - id: C-A
+          module: current
+          slave: 2
+          profile: CURRENT-RAW-R1
+          loops: [1, 2, 3, 4, 5, 6]

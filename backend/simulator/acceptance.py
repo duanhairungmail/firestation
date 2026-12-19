@@ -65,10 +65,10 @@ def link(port):
             worker.join(3)
 
 
-def exercise(case, gw, api, offline, query):
+def exercise(case, gw, api, offline, query, period):
     trace = gw.trace
     state = api.login()
-    trace.record("station", run_id=state["runId"], P=P, T=T, G=G, E=E)
+    trace.record("station", run_id=state["runId"], P=period, T=T, G=G, E=E)
     down = EXPECTED[case][0]
     end = time.monotonic() + 50
     checkpoints = set()
@@ -261,8 +261,12 @@ def run(case, folder, port):
                 gw.send(LINES["L1"]+"up", FrameFactory.response("L1", "S01", "nonzero"),
                         retain=True, action="seed")
             try:
-                with app(db, station_port, extra=extra, name=log.name, period=P) as api:
-                    exercise(case, gw, api, offline, query)
+                # M05 要求两条独立线路恰好各跑两轮。04 增加了同站同码的异常帧保护，
+                # 慢线需经历 T、两段 G 及 SQL，对账也要在快线第三轮之前完成。
+                # M07 末笔故意超时后也需等 SQL 对账。两例均保留原超时、保护窗口和增量断言。
+                period = 1900 if case in ("M05", "M07") else P
+                with app(db, station_port, extra=extra, name=log.name, period=period) as api:
+                    exercise(case, gw, api, offline, query, period)
                     verify(case, trace, api, query, log)
             finally:
                 if case == "M07":

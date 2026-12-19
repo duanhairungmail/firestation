@@ -56,8 +56,8 @@ def run():
                 exchange(conn, 0, REPLIES[0])
                 wait_for(lambda: client.call('station')['plans'][0]['freshSampleId'])
                 print('D07 before', query("SELECT block_code,block_seq FROM latest_block"), flush=True)
-                offline()
-                exchange(conn, 1, REPLIES[1])
+                # 同站两块之间有 G。确认 S14 已下发才断库，避免提前触发发送前的序号查询失败。
+                exchange(conn, 1, REPLIES[1], before_reply=offline)
                 wait_for(lambda: client.call('station')['pausedBuses'] == ['L1'])
                 assert all(p['freshSampleId'] is None for p in client.call('station')['plans'])
                 client.call('devices/S-A/history', status=503)

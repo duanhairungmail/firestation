@@ -18,7 +18,8 @@ class FrameValidatorTest {
             "02830230f1, EXCEPTION",
             "02830230f0, BAD_CRC",
             "02830230f100, LENGTH",
-            "02030b0000, BYTE_COUNT",
+            "02030b0000, ODD_BYTE_COUNT",
+            "02030a0000, BYTE_COUNT",
             "02030c0000, SHORT_FRAME",
             "02030c000000000000000000010002007000, LENGTH",
             "02030c0000000000000000000100020070, VALID"

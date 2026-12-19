@@ -50,9 +50,12 @@ def subscribe(listener, client):
     return conn
 
 
-def exchange(conn, index, response, retained=False):
+def exchange(conn, index, response, retained=False, *, before_reply=None):
     kind, payload = packet(conn)
     assert kind == 0x30 and payload == len(DOWN).to_bytes(2) + DOWN + bytes.fromhex(REQUESTS[index])
+    # D07 需要区分发送前读库失败和已发出请求的提交失败。下行逐字核实后才注入断库。
+    if before_reply is not None:
+        before_reply()
     data = len(UP).to_bytes(2) + UP + bytes.fromhex(response)
     size = len(data)
     length = bytes([size]) if size < 128 else bytes([size % 128 + 128, size // 128])

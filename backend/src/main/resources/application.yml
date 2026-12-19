@@ -1,0 +1,24 @@
+# 断库期间无需依赖采集库即可保留暂停、核对和恢复时间线。不同测试站分文件记录。
+logging:
+  file:
+    name: logs/firestation-${station.id}.log
+# 只监听回环地址。启动必须显式选择一个测试站。
+server:
+  address: 127.0.0.1
+  port: 18080
+  servlet:
+    session:
+      cookie:
+        same-site: strict
+        http-only: true
+      timeout: 20m
+station:
+  simulation: true
+  database: mysql
+  db-port: 13306
+  broker-port: 11883
+  # 仅适用于模拟环境，假定旧包残留不超过 guard-ms。
+  period-ms: 5000
+  timeout-ms: 1200
+  guard-ms: 500
+  expiry-ms: 15000
