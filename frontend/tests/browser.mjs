@@ -1,3 +1,4 @@
+import { audit } from './audit.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
@@ -85,6 +86,7 @@ try {
   await page.waitForSelector('.loop-tile')
   assert.deepEqual(errors, [])
   console.log('两个入口、操作员与审计员菜单通过')
+  await audit(browser, base)
 } finally {
   await browser?.close()
   await server.close()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {ElDrawer,ElMessage,ElMessageBox} from 'element-plus'
+import {ElDrawer,ElMessage} from 'element-plus'
 import {useStation} from './store'
 const s=useStation()
 const hz=ref(s.data.hz??true)
@@ -19,11 +19,13 @@ function choose(i:number){
  drawer.value=true
 }
 async function save(){
- try{await ElMessageBox.confirm('确定要保存当前参数？仅保存模拟绑定。','提示',{confirmButtonText:'确定',cancelButtonText:'取消'})}
- catch(e){if(e==='cancel'||e==='close')return;throw e}
- s.data.ports=ports.value.map(p=>({...p,ids:[...p.ids],device:p.ids[0]??0}))
- s.data.hz=hz.value
- if(s.save())ElMessage.success('设置成功')
+ const action='IO 绑定',target=mode+'输出口'
+ if(!await s.confirmAction('确定要保存当前参数？仅保存模拟绑定。',action,target))return
+ const ok=await s.save(action,target,draft=>{
+  draft.ports=ports.value.map(p=>({...p,ids:[...p.ids],device:p.ids[0]??0}))
+  draft.hz=hz.value
+ })
+ if(ok)ElMessage.success('设置成功')
 }
 </script>
 <template>

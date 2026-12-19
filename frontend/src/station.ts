@@ -6,8 +6,9 @@ export interface Device {
  photos?:{name:string;url:string}[];mark?:{plan:string;x:number;y:number}
  owner?:string;phone?:string;model?:string;siteAddress?:string;remarks?:string;sort?:number
  outputs?:boolean[];settings?:Settings;manufacturer?:string;id:number;name:string;location:string;address:number;gateway:string;status:string;smoke:number;temp:number;humidity:number;voltage:number[];loops:Loop[];muted?:boolean}
-export interface Alarm {deviceId:number;loop:number;time:string;type:string;text:string;confirmed:boolean}
+export interface Alarm {deviceName?:string;location?:string;deviceId:number;loop:number;time:string;type:string;text:string;confirmed:boolean}
 export interface Station {
+ mode?:Mode
  site?:{name:string;code:string;server:string;mqtt:string;user:string}
  hz?:boolean
  images?:{id?:string;name:string;url:string}[]
@@ -17,7 +18,7 @@ export interface Station {
  rules:{name:string;op:string;value:number;text:string;updated:string}[]
 }
 // 后续接站端服务时替换数据提供器，页面不访问硬件。
-export interface StationSource {load(mode:Mode):Station;save(mode:Mode,state:Station):void;tick(state:Station,sample:number):void}
+
 export function makeDevice(id:number,mode:Mode):Device{
  const names=['1号主变室','2号主变室','高压开关室','继保室','低压配电室','电缆夹层','蓄电池室','通信机房'];
  const zone=names[id-1]||('配电间'+id);
@@ -45,24 +46,55 @@ function initial(mode:Mode):Station{
   const loop=i===0?3:i===1?2:1+(i+Math.floor(i/7))%6;
   const type=(current?['剩余电流告警','回路异常','阻性剩余电流告警','欠压','过压']:['预警','通讯异常','示警','故障'])[i%(current?5:4)];
   const text=current?'第 '+loop+' 路 · '+type:([ '热释离子浓度达到预警值','设备通讯中断','热释离子浓度达到示警值','设备气流异常'])[i%4];
-  return {deviceId,loop,time:simulationDate(new Date(Date.now()-i*2369000-120000)),type,text,confirmed:i>1};
+  const d=devices[deviceId-1]
+  return {deviceId,deviceName:d.name,location:d.location,loop,time:simulationDate(new Date(Date.now()-i*2369000-120000)),type,text,confirmed:i>1};
  });
 
- return {devices,alarms,thresholds,paused:false,period:10,gateways:[{name:'模拟网关 01',code:'GW01'}],
+ return {mode,devices,alarms,thresholds,paused:false,period:10,gateways:[{name:'模拟网关 01',code:'GW01'}],
  locations:devices.map(d=>({name:d.location})),users:[{login:'admin',name:'管理员',role:'系统管理员'}],
  rules:(mode==='smoke'?['报警级别','故障类型','设备工作状态']:['电压 / 温度 / 通信告警','电流告警']).map(name=>({name,op:'上限',value:0,text:'设备发生 '+name,updated:''}))}
 }
-const key=(mode:Mode)=>'vue-station-v1:'+mode
-export const mock:StationSource={
- load(mode){
-  const stored=localStorage.getItem(key(mode))
-  if(stored)return JSON.parse(stored)
-  const data=initial(mode)
-  this.save(mode,data)
-  return data
+export const stationKey=(mode:Mode)=>'vue-station-v1:'+mode
+
+// 旧快照没有模块标记和告警快照。首次读取时补齐可查资料，等用户保存再写回。
+export function parseStation(raw:string,mode:Mode):Station{
+ const data:Station=JSON.parse(raw)
+ if(!data||typeof data!=='object'||(data.mode!==undefined&&data.mode!==mode))
+  throw new Error('站点数据无效或模块不匹配')
+ for(const key of ['devices','alarms','locations','gateways','users','rules','thresholds'] as const){
+  if(!Array.isArray(data[key]))throw new Error('站点数据缺少 '+key)
+ }
+ if(!data.users.length||data.devices.some(d=>!Array.isArray(d.loops)||d.loops.length!==6))
+  throw new Error('用户或回路数据不完整')
+ data.mode=mode
+ const devices=new Map(data.devices.map(d=>[d.id,d]))
+ for(const alarm of data.alarms){
+  const d=devices.get(alarm.deviceId)
+  alarm.deviceName??=d?.name
+  alarm.location??=d?.location
+ }
+ return data
+}
+
+export class StaleStation extends Error {}
+export const mock={
+ load(mode:Mode){
+  const key=stationKey(mode)
+  const stored=localStorage.getItem(key)
+  if(stored!==null)return {data:parseStation(stored,mode),raw:stored}
+  const data=initial(mode),raw=JSON.stringify(data)
+  localStorage.setItem(key,raw)
+  return {data,raw}
  },
- save(mode,data){localStorage.setItem(key(mode),JSON.stringify(data))},
- tick({devices,period},sample){
+ save(mode:Mode,data:Station,expected:string){
+  const key=stationKey(mode)
+  // 比较加载时的原始内容，避免模拟采样影响冲突检测，也兼容没有版本号的备份。
+  if(localStorage.getItem(key)!==expected)throw new StaleStation()
+  const raw=JSON.stringify(data)
+  localStorage.setItem(key,raw)
+  return raw
+ },
+ tick({devices,period}:Station,sample:number){
  if(sample%period===0){
   for(const d of devices){
    if(d.status==='离线')continue;
@@ -99,4 +131,3 @@ export function defaults(now:Date){
   temperature:50,humidity:85,clock:simulationDate(now).replace(' ','T')}
 }
 export type Settings=ReturnType<typeof defaults>
-

@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {ElMessage,ElMessageBox} from 'element-plus'
-import {useStation} from './store'
+import {ElMessage} from 'element-plus'
+import {RecordTab,useStation} from './store'
 import {simulationDate} from './station'
 import Records from './Records.vue'
 
 const props=defineProps<{adminPage?:'history'|'alarmStats'|'deviceStats'|'power'|'audit'}>()
 const s=useStation()
-const embedded=s.role==='admin'&&!!props.adminPage
+const embedded=s.canWrite&&!!props.adminPage
 const audit=s.role==='audit'||(embedded&&props.adminPage==='audit')
 const tabs=audit?['日志查询']:['历史数据查询','设备告警统计','设备统计',...(!s.current?['电源管理']:[])]
+// 角色菜单的第 4 项是电源管理，日志页由 audit 独立选择。
+const pageIndex={history:RecordTab.history,alarmStats:RecordTab.alarmStats,deviceStats:RecordTab.deviceStats,power:3,audit:0}
 const menu=ref(false),tab=ref(0),page=ref(0),size=ref(10)
 const keyword=ref(''),start=ref(''),end=ref('')
 const filters=ref({q:'',from:'',to:''})
@@ -23,10 +25,15 @@ const records=computed(()=>{
  if(!audit)return powerRows.value
  const {q,from,to}=filters.value
  return s.logs.filter(l=>(!from||l.time.slice(0,10)>=from)&&(!to||l.time.slice(0,10)<=to)&&l.action.includes(q))
-  .map(l=>[l.time,l.actor,l.action,l.data,l.result])
+  .map(l=>[l.time,l.account?l.actor+' ('+l.account+')':l.actor,l.action,
+    (l.mode?(l.mode==='current'?'剩余电流':'极早期')+' · ':'')+l.data,l.result])
 })
 const maxPage=computed(()=>Math.max(1,Math.ceil(records.value.length/size.value)))
 const resetKey=()=> 'demo:power-reset:'+s.mode+':'+supply.value
+function resetDate(){
+ try{return localStorage.getItem(resetKey())}
+ catch(error){console.error(error);ElMessage.error('电源状态读取失败');return undefined}
+}
 function query(showAlarm=false){
  if(start.value&&end.value&&start.value>end.value)return ElMessage.warning('开始日期不能晚于结束日期')
  page.value=0
@@ -42,7 +49,9 @@ function query(showAlarm=false){
  s.log(showAlarm?'告警查询':'数据查询',supply.value)
  const date=simulationDate(new Date(Date.now()-86400000)).slice(0,10)
  if(showAlarm){
-  powerRows.value=date>=start.value&&date<=end.value?[[date+' 08:12:00',supply.value+'电压异常（模拟）',localStorage.getItem(resetKey())===date?'已确认':'未确认']]:[]
+  const last=resetDate()
+  if(last===undefined){powerRows.value=[];return}
+  powerRows.value=date>=start.value&&date<=end.value?[[date+' 08:12:00',supply.value+'电压异常（模拟）',last===date?'已确认':'未确认']]:[]
   return
  }
  // 以日期为种子，切换电源或重复查询时保持模拟读数稳定。
@@ -58,16 +67,19 @@ function clear(){
 }
 function go(i:number){
  tab.value=i;menu.value=false
- if(audit||i===3)clear()
+ if(audit||i===pageIndex.power)clear()
 }
 async function reset(){
- try{await ElMessageBox.confirm('确认复位当前电源的模拟告警？','提示',{confirmButtonText:'确定',cancelButtonText:'取消'})}
- catch(e){if(e==='cancel'||e==='close')return;throw e}
- localStorage.setItem(resetKey(),simulationDate(new Date(Date.now()-86400000)).slice(0,10))
- s.log('告警复位',supply.value);query(true)
+ const action='电源复位',target=supply.value
+ if(!await s.confirmAction('确认复位'+target+'的模拟告警？',action,target))return
+ try{
+  localStorage.setItem(resetKey(),simulationDate(new Date(Date.now()-86400000)).slice(0,10))
+  s.log(action,target);query(true)
+ }catch(error){
+  console.error(error);s.log(action,target,'失败');ElMessage.error('电源复位未保存，请重试')
+ }
 }
 // 管理员复用角色页面，日志保留实际登录身份。
-const pageIndex={history:0,alarmStats:1,deviceStats:2,power:3,audit:0}
 go(embedded&&props.adminPage?pageIndex[props.adminPage]:0)
 </script>
 <template>
@@ -77,14 +89,14 @@ go(embedded&&props.adminPage?pageIndex[props.adminPage]:0)
 <button data-op="home" title="退出并返回首页" @click="s.logout">⌂</button><button title="退出登录" @click="s.logout">×</button></header>
 <aside v-if="menu"><b>▤　数据管理　⌃</b><button v-for="(name,i) in tabs" :key="name" :class="{active:tab===i}" @click="go(i)">{{name}}</button></aside>
 <main @click="menu=false">
-<Records v-if="!audit&&tab<3" :key="tab" :embedded-tab="tab"/>
+<Records v-if="!audit&&tab!==pageIndex.power" :key="tab" :embedded-tab="tab"/>
 <section v-else class="rec-wrap embedded"><div class="rec-panel">
 <form @submit.prevent="query()">
 <div v-if="!audit" class="sources"><label v-for="name in ['直流电源','交流电源']" :key="name"><input type="radio" v-model="supply" :value="name" @change="query(alarm)">{{name}}</label></div>
 <label v-if="audit">操作<input v-model="keyword" placeholder="操作内容"></label>
 {{audit?'日志时间':'数据时间'}}<input type="date" v-model="start" :max="today">至<input type="date" v-model="end" :max="today">
 <button>{{audit?'查询':'数据查询'}}</button><button v-if="audit" type="button" class="rec-reset" @click="clear">重置</button>
-<template v-else><button type="button" class="alarm-query" @click="query(true)">告警查询</button><button type="button" class="alarm-reset" @click="reset">告警复位</button></template></form>
+<template v-else><button type="button" class="alarm-query" @click="query(true)">告警查询</button><button v-if="s.canWrite" type="button" class="alarm-reset" @click="reset">告警复位</button></template></form>
 <div class="rec-body"><table :class="{audit}"><thead><tr><th v-for="h in headings" :key="h">{{h}}</th></tr></thead>
 <tbody><tr v-for="(r,i) in records.slice(page*size,page*size+size)" :key="i"><td v-for="(v,j) in r" :key="j">{{v}}</td></tr></tbody></table><p v-if="!records.length">暂无数据</p></div>
 <footer>共 {{records.length}} 条<select v-model="size" @change="page=0"><option v-for="n in [10,20,50,100]" :key="n" :value="n">{{n}} 条/页</option></select>

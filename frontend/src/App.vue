@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref,watch,onUnmounted,computed} from 'vue'
 import {ElMessage} from 'element-plus'
-import {useStation} from './store'
+import {RecordTab,useStation} from './store'
 import {levels,simulationDate} from './station'
 import Detail from './Detail.vue'
 import Admin from './Admin.vue'
@@ -9,11 +9,16 @@ import RolePanel from './RolePanel.vue'
 import Records from './Records.vue'
 const s=useStation()
 const per=computed(()=>s.current?6:16)
-const pages=computed(()=>Math.max(1,Math.ceil(s.data.devices.length/per.value)))
+const pages=computed(()=>Math.max(1,Math.ceil((s.data?.devices.length??0)/per.value)))
 const group=computed(()=>s.data.devices.slice(s.page*per.value,(s.page+1)*per.value))
 const size=computed(()=>[2,4,8,16].find(n=>n>=group.value.length))
 const timer=setInterval(s.tick,1000)
-onUnmounted(()=>clearInterval(timer))
+window.addEventListener('hashchange',s.navigate)
+onUnmounted(()=>{
+ clearInterval(timer)
+ window.removeEventListener('hashchange',s.navigate)
+})
+s.navigate()
 watch(pages,n=>s.page=Math.min(s.page,n-1))
 watch(()=>s.title,t=>document.title=t+' · 模拟数据',{immediate:true})
 const dialog=ref<HTMLDialogElement>(),user=ref(''),pass=ref(''),reveal=ref(false),error=ref('')
@@ -33,8 +38,12 @@ async function expand(){
 }
 </script>
 <template>
-<main v-if="s.view==='home'" class="station" :class="s.mode" :inert="s.records>=0">
-<header><h1>{{s.title}}</h1><nav><button id="data-nav" @click="s.guard(()=>s.records=0)">数据管理</button><button id="admin-nav" @click="s.admin()">{{s.current?'参数设置':'后台管理'}}</button></nav>
+<main v-if="!s.data" class="station"><section role="alert" style="margin:auto;text-align:center">
+ <p>{{s.loadError||'正在加载站点…'}}</p>
+ <button v-if="s.loadError" @click="s.navigate()">重新加载</button>
+</section></main>
+<main v-else-if="s.view==='home'" class="station" :class="s.mode" :inert="s.records!==RecordTab.closed">
+<header><h1>{{s.title}}</h1><nav><button id="data-nav" @click="s.adminEntry(()=>s.records=RecordTab.history)">数据管理</button><button id="admin-nav" @click="s.admin()">{{s.current?'参数设置':'后台管理'}}</button></nav>
 <template v-if="!s.current"><div class="ac">交流电源：当前电压 <b>{{(220+Math.sin(s.sample/3)).toFixed(1)}}</b> V　告警状态：<em>正常</em></div><div class="dc">直流电源：当前电压 24.2 V　告警状态：<em>正常</em></div></template></header>
 <section class="station-body">
 <div :class="s.current?'loop-grid':'station-devices size'+size">
@@ -60,15 +69,15 @@ async function expand(){
 <aside v-if="!s.current"><h3>告警阈值参考</h3><div v-for="i in [4,3,2,1,0]" :key="i" class="ref"><b>{{s.data.thresholds[i]}}</b><small>（万颗/cc）</small><span>{{levels[i]}}</span></div></aside>
 </section>
 <footer><span class="demo-label">●　模拟数据</span><button id="switch-mode" @click="s.switchMode">切换至{{s.current?'极早期':'剩余电流'}}</button>
-<button v-if="s.authenticated" @click="s.logout">退出登录</button><button id="alarm-nav" @click="s.records=3">告警记录</button><button id="device-nav" @click="s.admin('devices')">设备管理</button>
+<button v-if="s.authenticated" @click="s.logout">退出登录</button><button id="alarm-nav" @click="s.records=RecordTab.alarms">告警记录</button><button id="device-nav" @click="s.admin('devices')">设备管理</button>
 <button v-if="pages>1" id="more" @click="s.page=(s.page+1)%pages">下一页　{{s.page+1}}/{{pages}}</button>
 <button id="expand" @click="expand">{{full?'退出全屏':'全屏'}}</button><time>{{simulationDate(s.now)}}</time></footer></main>
-<Detail v-else-if="s.view==='detail' && s.device" :key="s.device.id" :device="s.device" :inert="s.records>=0"/>
-<RolePanel v-else-if="s.role!=='admin'"/>
+<Detail v-else-if="s.view==='detail' && s.device" :key="s.device.id" :device="s.device" :inert="s.records!==RecordTab.closed"/>
+<RolePanel v-else-if="!s.canWrite"/>
 <Admin v-else/>
-<Records v-if="s.records>=0" :key="s.records"/>
-<dialog ref="dialog" @close="s.login=false" id="login"><form id="login-form" @submit.prevent="submit">
-  <button type="button" aria-label="关闭" id="cancel-login" @click="s.login=false">×</button>
+<Records v-if="s.records!==RecordTab.closed" :key="s.records"/>
+<dialog ref="dialog" @cancel.prevent="s.cancelLogin" id="login"><form id="login-form" @submit.prevent="submit">
+  <button type="button" aria-label="关闭" id="cancel-login" @click="s.cancelLogin">×</button>
   <h2>系统登录</h2>
   <label><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="5"/><path d="M3 22a9 9 0 0 1 18 0Z"/></svg><input id="user" v-model="user" autofocus aria-label="用户名" autocomplete="off" placeholder="请输入用户名" required></label>
   <label><svg viewBox="0 0 24 24"><path d="M5 10V8a7 7 0 0 1 14 0v2h2v12H3V10zm3 0h8V8a4 4 0 0 0-8 0z" fill-rule="evenodd"/></svg><input id="pass" v-model="pass" aria-label="密码" :type="reveal?'text':'password'" autocomplete="off" placeholder="请输入密码" required><button id="reveal" type="button" aria-label="显示密码" :aria-pressed="reveal" @click="reveal=!reveal"><svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2"><path d="M2 12Q12 2 22 12Q12 22 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></label>

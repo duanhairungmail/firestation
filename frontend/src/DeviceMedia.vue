@@ -30,22 +30,23 @@ function upload(e:Event){
  reader.onerror=()=>ElMessage.error('图片读取失败')
  reader.readAsDataURL(file)
 }
-function save(){
- const old={terminals:d.terminals,photos:d.photos,mark:d.mark}
+async function save(){
  if(props.kind==='terminals'){
   const numbers=new Set(terminals.value.map(t=>t.no))
   if(numbers.size!==terminals.value.length||terminals.value.some(t=>!t.name.trim()||![t.no,t.loop].every(n=>Number.isInteger(n)&&n>=1&&n<=99)))return ElMessage.warning('名称必填，编号须为 1–99 且终端编号不可重复')
-  d.terminals=terminals.value
- }else if(props.kind==='map'){
-  const plan=plans.value[current.value]
-  if(!plan)return
-  plan.id??=crypto.randomUUID()
-  d.mark=point.value?{plan:plan.id,...point.value}:undefined
- }else{
-  if(pictures.value.some(p=>!p.name.trim()))return ElMessage.warning('图片名称不能为空')
-  d.photos=pictures.value
- }
- if(!s.save()){Object.assign(d,old);return}
+ }else if(props.kind==='photos'&&pictures.value.some(p=>!p.name.trim()))return ElMessage.warning('图片名称不能为空')
+ if(props.kind==='map'&&!plans.value[current.value])return
+ const action=props.kind==='map'?'设备定位':props.kind==='terminals'?'终端设置':'安装图片'
+ const ok=await s.save(action,d.name,station=>{
+  const device=station.devices.find(item=>item.id===d.id)!
+  if(props.kind==='terminals')device.terminals=terminals.value
+  else if(props.kind==='map'){
+   const plan=station.images![current.value]
+   plan.id??=crypto.randomUUID()
+   device.mark=point.value?{plan:plan.id,...point.value}:undefined
+  }else device.photos=pictures.value
+ })
+ if(!ok)return
  ElMessage.success('保存成功');emit('close')
 }
 </script>

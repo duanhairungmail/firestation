@@ -15,6 +15,7 @@ try {
   assert.equal(page.url(), pathToFileURL(join(process.cwd(), 'dist/vue.html')).href)
   assert.equal(await page.locator('.station-device').count(), 8)
   await page.click('#switch-mode')
+  await page.waitForSelector('.loop-tile')
   assert.equal(await page.locator('.loop-tile').count(), 36)
   await page.locator('.loop-tile').nth(8).click()
   await page.waitForSelector('.trend canvas')

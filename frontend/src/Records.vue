@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import {ref,reactive,computed} from 'vue'
+import {ref,reactive,computed,defineAsyncComponent} from 'vue'
 import {ElMessage} from 'element-plus'
-import {useStation} from './store'
-import {simulationDate,type Alarm,type Device} from './station'
-import Trend from './Trend.vue'
+import {RecordTab,useStation} from './store'
+import {levels,makeDevice,simulationDate,type Alarm,type Device} from './station'
+const Trend=defineAsyncComponent(()=>import('./Trend.vue'))
 const props=defineProps<{embeddedTab?:number}>()
 const embedded=props.embeddedTab!=null
 const s=useStation(),tab=props.embeddedTab??s.records,current=s.current
-const {devices,alarms}=s.data
+const devices=computed(()=>s.data.devices)
 const tabs=['历史数据查询','设备告警统计','设备统计','告警记录']
 const stamp=(d:Date)=>simulationDate(d).slice(0,10)
 const to=stamp(new Date()),from=stamp(new Date(Date.now()-6*86400000))
@@ -24,106 +24,167 @@ function range(days:string){
  p.begin=stamp(start);p.end=to;query()
 }
 const summary=ref<number[]>([]),card=ref(0)
-const hasAlarm=(d:Device)=>!['正常','离线','故障'].includes(d.status)
-function query(){
- if(p.begin>p.end||!p.begin||!p.end||p.end>to){ElMessage.warning('请检查日期范围');return}
- page.value=0;chart.value=tab===0;rows.value=[];columns.value=[]
- if(!tab&&!p.device)return
- if(s.authenticated)s.log(tabs[tab],p.device?'设备 '+p.device:'全部设备')
- let heads:string[]=[],items:Row[]=[]
-    const selection=devices.filter(d=>(!p.device||String(d.id)===p.device)&&(!p.status||d.status===p.status))
-    const events=alarms.filter(a=>a.time.slice(0,10)>=p.begin&&a.time.slice(0,10)<=p.end&&(!p.ack||p.ack===(a.confirmed?'已确认':'未确认')))
+type Report={columns:string[];rows:Row[];title?:string;summary?:number[]}
+const communication=(d:Device)=>d.status==='离线'?'异常':'正常'
+const confirmed=(a:Alarm)=>a.confirmed?'已确认':'未确认'
+const cards=[
+ {label:'设备总数',matches:()=>true},
+ {label:'在线数量',matches:(d:Device)=>d.status!=='离线'},
+ {label:'通讯异常数量',matches:(d:Device)=>d.status==='离线'},
+ {label:'存在告警数量',matches:(d:Device)=>!['正常','离线','故障'].includes(d.status)}
+]
 
-    if(tab===0){
-      const d=selection[0]
-      if(!d)return
-      const harmonic=p.metric==='谐波', l=d.loops?.[Number(p.loop)-1]
-      title.value=current?p.metric+'历史数据曲线 第'+p.loop+'路':'热释离子值历史数据曲线'
-      const values=current?(harmonic?l.waves:[l.io,l.ir,l.pf]):[d.smoke]
-      const labels=current?(harmonic?['基波','I150','I250','I350','I450']:['总剩余电流','阻性剩余电流','功率因数']):['热释离子值']
-      heads=['数据时间',...labels]
-      // 固定时间和设备生成可复查的演示趋势，曲线和 CSV 使用同一份样本。
-      const begin=new Date(p.begin+'T00:00:00').getTime()
-      const end=Math.min(Date.now(),new Date(p.end+'T23:59:59').getTime())
-      const count=Math.max(2,Math.min(240,1+Math.ceil((end-begin)/900000)))
-      items=Array.from({length:count},(_,i)=>{
-        const date=new Date(begin+(end-begin)*i/(count-1))
-        const x=date.getTime()/2700000+Number(d.id)+Number(p.loop||0)
-        const data=values.map((v,j)=>{
-          const scale=1+.11*Math.sin(x*.1+j)+.05*Math.sin(x*.53-j)+.025*Math.cos(x*3)
-          const y=Number(v)*scale
-          return (current&&!harmonic&&j===2?Math.min(y,1):y).toFixed(2)
-        })
-        return {cells:[stamp(date)+' '+date.toTimeString().slice(0,8),...data]}
-      })
-    }else if(tab===1){
-      // 回路总电流与阻性分量独立统计，电压告警不参与回路计数。
-      const categories=current?['欠压','过压',...Array.from({length:6},(_,i)=>'第'+(i+1)+'路剩余电流告警'),...Array.from({length:6},(_,i)=>'第'+(i+1)+'路剩余电流分量告警')]:['示警','预警','巡警','火警1','火警2','故障']
-      heads=['设备名称','通讯状态','安装位置',...categories.map(v=>v+'次数'),'其他次数','总次数']
-      items=selection.map(d=>{
-        const list=events.filter(a=>a.deviceId===d.id)
-        const numbers=categories.map((t,i)=>list.filter(a=>{
-          if(!current||i<2)return a.type===t
-          return a.loop===(i-2)%6+1&&a.type===(i<8?'剩余电流告警':'阻性剩余电流告警')
-        }).length)
-        return {cells:[d.name,d.status==='离线'?'异常':'正常',d.location,...numbers,list.length-numbers.reduce((x,y)=>x+y,0),list.length]}
-      })
-    }else if(tab===2){
-      const offline=selection.filter(d=>d.status==='离线').length
-      summary.value=[selection.length,selection.length-offline,offline,selection.filter(hasAlarm).length]
-      heads=['序号','设备名称','设备类型','安装位置','通讯状态','设备状态',...(current?['回路数']:['实时含量（万颗/cc）']),'温度（℃）','湿度（%）']
-      items=selection.filter(d=>[true,d.status!=='离线',d.status==='离线',hasAlarm(d)][card.value]).map((d,i)=>({device:d,cells:[i+1,d.name,current?'剩余电流':'极早期',d.location,d.status==='离线'?'异常':'正常',d.status,current?d.loops.length:d.smoke,d.temp,d.humidity]}))
-    }else{
-      heads=['报警时间','设备名称',...(current?['回路']:[]),'类型','报警信息','是否已确认']
-      items=events.map(a=>({a,d:selection.find(d=>d.id===a.deviceId)})).filter(o=>o.d)
-        .sort((a,b)=>b.a.time.localeCompare(a.a.time))
-        .map(({a,d})=>({event:a,cells:[a.time,d!.name,...(current?[a.loop]:[]),a.type,a.text,a.confirmed?'已确认':'未确认']}))
-    }
-
- if(embedded&&tab===2){
-   heads=['设备名称','通讯状态','故障状态']
-   items=items.map(({device:d})=>({cells:[d!.name,d!.status==='离线'?'异常':'正常',d!.status==='故障'?'异常':'正常']}))
- }
- if(embedded&&tab===1&&!current){
-   heads=['设备名称','通讯状态','实时含量','火警状态',...heads.slice(3,-2)]
-   items=items.map(({cells},i)=>({cells:[...cells.slice(0,2),selection[i].smoke,selection[i].status,...cells.slice(3,-2)]}))
- }
- rows.value=items;columns.value=heads
+function historySeries(device:Device,loop:number,harmonic:boolean){
+ if(!current)return {labels:['热释离子值'],values:[device.smoke]}
+ const line=device.loops[loop-1]
+ if(harmonic)return {labels:['基波','I150','I250','I350','I450'],values:line.waves}
+ return {labels:['总剩余电流','阻性剩余电流','功率因数'],values:[line.io,line.ir,line.pf]}
 }
+
+function buildHistoryRows(device:Device):Report{
+ // 取固定模拟基准，极早期读数与上一次的回路选择无关。
+ const loop=current?Number(p.loop):0
+ const harmonic=current&&p.metric==='谐波'
+ const {labels,values}=historySeries(makeDevice(device.id,s.mode),loop,harmonic)
+ const begin=new Date(p.begin+'T00:00:00').getTime()
+ const end=Math.min(Date.now(),new Date(p.end+'T23:59:59').getTime())
+ const count=Math.max(2,Math.min(240,1+Math.ceil((end-begin)/900000)))
+ const rows=Array.from({length:count},(_,i)=>{
+  const date=new Date(begin+(end-begin)*i/(count-1))
+  const x=Math.floor(date.getTime()/1000)/2700+device.id*7+loop+(harmonic?0.5:0)
+  const readings=values.map((value,j)=>{
+   const scale=1+.11*Math.sin(x*.1+j)+.05*Math.sin(x*.53-j)+.025*Math.cos(x*3)
+   const reading=value*scale
+   return (current&&!harmonic&&j===2?Math.min(reading,1):reading).toFixed(2)
+  })
+  return {cells:[simulationDate(date),...readings]}
+ })
+ return {title:current?p.metric+'历史数据曲线 第'+loop+'路':'热释离子值历史数据曲线',
+  columns:['数据时间',...labels],rows}
+}
+
+function filteredEvents(){
+ return s.data.alarms.filter(event=>{
+  const date=event.time.slice(0,10)
+  return date>=p.begin&&date<=p.end&&(!p.ack||p.ack===confirmed(event))
+ })
+}
+
+// 各列同时定义显示名称和匹配条件，电压告警按整机统计。
+function alarmCategories(){
+ const byType=(type:string)=>({label:type,matches:(a:Alarm)=>a.type===type})
+ if(!current)return [...levels,'故障'].map(byType)
+ const byLoop=(type:string,label=type)=>Array.from({length:6},(_,i)=>({
+  label:'第'+(i+1)+'路'+label,
+  matches:(a:Alarm)=>a.loop===i+1&&a.type===type
+ }))
+ return [byType('欠压'),byType('过压'),...byLoop('剩余电流告警'),
+  ...byLoop('阻性剩余电流告警','剩余电流分量告警')]
+}
+
+function buildAlarmStats(selection:Device[],events:Alarm[]):Report{
+ const categories=alarmCategories()
+ const counts=categories.map(category=>category.label+'次数')
+ const compact=embedded&&!current
+ const columns=compact?['设备名称','通讯状态','实时含量','火警状态',...counts]
+  :['设备名称','通讯状态','安装位置',...counts,'其他次数','总次数']
+ const rows=selection.map(d=>{
+  const alarms=events.filter(event=>event.deviceId===d.id)
+  const numbers=categories.map(category=>alarms.filter(category.matches).length)
+  const identity=[d.name,communication(d)]
+  if(compact)return {cells:[...identity,d.smoke,d.status,...numbers]}
+  const other=alarms.length-numbers.reduce((sum,n)=>sum+n,0)
+  return {cells:[...identity,d.location,...numbers,other,alarms.length]}
+ })
+ return {columns,rows}
+}
+
+function buildDeviceStats(selection:Device[]):Report{
+ const summary=cards.map(item=>selection.filter(item.matches).length)
+ const visible=selection.filter(cards[card.value].matches)
+ if(embedded)return {
+  summary,columns:['设备名称','通讯状态','故障状态'],
+  rows:visible.map(d=>({cells:[d.name,communication(d),d.status==='故障'?'异常':'正常']}))
+ }
+ const columns=['序号','设备名称','设备类型','安装位置','通讯状态','设备状态',
+  current?'回路数':'实时含量（万颗/cc）','温度（℃）','湿度（%）']
+ const rows=visible.map((d,i)=>({device:d,cells:[i+1,d.name,current?'剩余电流':'极早期',d.location,
+  communication(d),d.status,current?d.loops.length:d.smoke,d.temp,d.humidity]}))
+ return {summary,columns,rows}
+}
+
+function buildAlarmRecords(events:Alarm[]):Report{
+ const columns=['报警时间','设备名称','安装位置',...(current?['回路']:[]),'类型','报警信息','是否已确认']
+ // 已删除设备的历史事件也参与查询，保留原事件供单条确认。
+ const rows=events.filter(a=>!p.device||String(a.deviceId)===p.device)
+  .sort((a,b)=>b.time.localeCompare(a.time))
+  .map(a=>({event:a,cells:[a.time,a.deviceName||'设备 #'+a.deviceId,a.location||'—',
+   ...(current?[a.loop]:[]),a.type,a.text,confirmed(a)]}))
+ return {columns,rows}
+}
+
+function query(){
+ if(!p.begin||!p.end||p.begin>p.end||p.end>to){
+  ElMessage.warning('请检查日期范围')
+  return
+ }
+ page.value=0
+ chart.value=tab===RecordTab.history
+ rows.value=[]
+ columns.value=[]
+ if(tab===RecordTab.history&&!p.device)return
+ if(s.authenticated)s.log(tabs[tab],p.device?'设备 '+p.device:'全部设备')
+
+ const selection=devices.value.filter(d=>(!p.device||String(d.id)===p.device)&&(!p.status||d.status===p.status))
+ let result:Report
+ switch(tab){
+  case RecordTab.history:
+   if(!selection.length)return
+   result=buildHistoryRows(selection[0])
+   break
+  case RecordTab.alarmStats: result=buildAlarmStats(selection,filteredEvents());break
+  case RecordTab.deviceStats: result=buildDeviceStats(selection);break
+  case RecordTab.alarms: result=buildAlarmRecords(filteredEvents());break
+  default:return
+ }
+ title.value=result.title??''
+ summary.value=result.summary??[]
+ rows.value=result.rows
+ columns.value=result.columns
+}
+
 function download(){
  const items=rows.value,heads=columns.value
-    if(!items.length){ElMessage.info('暂无可导出的数据');return}
-    const quote=(x:unknown)=>'"'+String(x??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"'
-    const csv=[heads,...items.map(it=>it.cells)].map(r=>r.map(quote).join(',')).join('\r\n')
-    const link=document.createElement('a')
-    link.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
-    link.download=tabs[tab]+'-模拟数据-'+to+'.csv'
-    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-
+ if(!items.length){ElMessage.info('暂无可导出的数据');return}
+ const quote=(x:unknown)=>'"'+String(x??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"'
+ const csv=[heads,...items.map(it=>it.cells)].map(r=>r.map(quote).join(',')).join('\r\n')
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
+ link.download=tabs[tab]+'-模拟数据-'+to+'.csv'
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 query()
 </script>
 <template>
-<section class="rec-wrap" :class="{overview:!embedded&&!s.device&&tab!==3,embedded,split:embedded&&tab===2}"><div class="rec-panel">
-<h2 v-if="!embedded">数据管理<button class="rec-close" @click="s.records=-1">×</button></h2>
-<nav v-if="!embedded"><button v-for="(name,i) in tabs.slice(0,s.device||tab===3?4:3)" :key="i" :class="{active:i===tab}" @click="s.records=i">{{name}}</button></nav>
-<form v-if="!embedded||tab!==2" @submit.prevent="query">
-<label v-if="embedded&&tab===1">设备类型<select><option>请选择设备类型</option><option>{{current?'剩余电流':'极早期'}}</option></select></label>
-<label v-else>选择设备<select name="device" v-model="p.device" @change="query"><option value="">{{tab?'全部设备':'请选择设备'}}</option><option v-for="d in devices" :key="d.id" :value="String(d.id)">{{d.name}}</option></select></label>
-<template v-if="!tab&&current"><select v-model="p.loop" @change="query"><option v-for="n in 6" :key="n" :value="n">第{{n}}路</option></select><select name="metric" v-model="p.metric" @change="query"><option>剩余电流</option><option>谐波</option></select></template>
-<select v-if="tab===2" v-model="p.status" @change="query"><option value="">全部状态</option><option v-for="x in ['正常','预警','火警','故障','离线']" :key="x">{{x}}</option></select>
-<select v-if="tab===3" v-model="p.ack" @change="query"><option value="">全部记录</option><option>已确认</option><option>未确认</option></select>
-<template v-if="tab!==2"><select aria-label="快捷日期" @change="range(($event.target as HTMLSelectElement).value)"><option value="">快捷日期</option><option value="7">最近一周</option><option value="30">最近一个月</option><option value="90">最近三个月</option></select>数据时间<input type="date" v-model="p.begin" :max="to">至<input type="date" v-model="p.end" :max="to"></template>
+<section class="rec-wrap" :class="{overview:!embedded&&!s.device&&tab!==RecordTab.alarms,embedded,split:embedded&&tab===RecordTab.deviceStats}"><div class="rec-panel">
+<h2 v-if="!embedded">数据管理<button class="rec-close" @click="s.records=RecordTab.closed">×</button></h2>
+<nav v-if="!embedded"><button v-for="(name,i) in (s.device||tab===RecordTab.alarms?tabs:tabs.slice(0,RecordTab.alarms))" :key="i" :class="{active:i===tab}" @click="s.records=i">{{name}}</button></nav>
+<form v-if="!embedded||tab!==RecordTab.deviceStats" @submit.prevent="query">
+<label v-if="embedded&&tab===RecordTab.alarmStats">设备类型<select><option>请选择设备类型</option><option>{{current?'剩余电流':'极早期'}}</option></select></label>
+<label v-else>选择设备<select name="device" v-model="p.device" @change="query"><option value="">{{tab!==RecordTab.history?'全部设备':'请选择设备'}}</option><option v-for="d in devices" :key="d.id" :value="String(d.id)">{{d.name}}</option></select></label>
+<template v-if="tab===RecordTab.history&&current"><select v-model="p.loop" @change="query"><option v-for="n in 6" :key="n" :value="n">第{{n}}路</option></select><select name="metric" v-model="p.metric" @change="query"><option>剩余电流</option><option>谐波</option></select></template>
+<select v-if="tab===RecordTab.deviceStats" v-model="p.status" @change="query"><option value="">全部状态</option><option v-for="x in ['正常','预警','火警','故障','离线']" :key="x">{{x}}</option></select>
+<select v-if="tab===RecordTab.alarms" v-model="p.ack" @change="query"><option value="">全部记录</option><option>已确认</option><option>未确认</option></select>
+<template v-if="tab!==RecordTab.deviceStats"><select aria-label="快捷日期" @change="range(($event.target as HTMLSelectElement).value)"><option value="">快捷日期</option><option value="7">最近一周</option><option value="30">最近一个月</option><option value="90">最近三个月</option></select>数据时间<input type="date" v-model="p.begin" :max="to">至<input type="date" v-model="p.end" :max="to"></template>
 <button>查询</button><button type="button" class="rec-reset" @click="card=0;Object.assign(p,defaults);query()">重置</button><button v-if="rows.length" class="rec-export" type="button" @click="download">导出 CSV</button>
 </form>
-<div v-if="tab===2" class="device-summary"><button v-for="(l,i) in ['设备总数','在线数量','通讯异常数量','存在告警数量']" :key="i" :class="{active:card===i}" @click="card=i;query()">{{l}} <b>{{summary[i]}}</b></button></div>
+<div v-if="tab===RecordTab.deviceStats" class="device-summary"><button v-for="(item,i) in cards" :key="i" :class="{active:card===i}" @click="card=i;query()">{{item.label}} <b>{{summary[i]}}</b></button></div>
 <div class="rec-body"><Trend v-if="chart&&rows.length" :rows="plot" :labels="columns.slice(1)" :title="title" :unit="current?'mA':'万颗/cc'"/>
-<table v-else-if="columns.length" :class="{statistics:tab===1}"><thead><tr><th v-for="h in columns" :key="h">{{h}}</th><th v-if="tab>=2&&!embedded">操作</th></tr></thead>
+<table v-else-if="columns.length" :class="{statistics:tab===RecordTab.alarmStats}"><thead><tr><th v-for="h in columns" :key="h">{{h}}</th><th v-if="!embedded&&(tab===RecordTab.deviceStats||tab===RecordTab.alarms)">操作</th></tr></thead>
 <tbody><tr v-for="(r,i) in rows.slice(page*10,page*10+10)" :key="i"><td v-for="(v,j) in r.cells" :key="j">{{v}}</td>
-<td v-if="r.event"><button :disabled="r.event.confirmed" @click="r.event.confirmed=true;s.save();query()">确认</button></td><td v-if="r.device"><button @click="s.detail(r.device)">详情</button></td></tr></tbody></table>
+<td v-if="r.event"><button :disabled="r.event.confirmed" @click="s.confirmAlarm(r.event,query)">确认</button></td><td v-if="r.device"><button @click="s.detail(r.device)">详情</button></td></tr></tbody></table>
 </div>
-<footer v-if="rows.length"><span>共 {{rows.length}} 条</span><button v-if="!tab" @click="chart=!chart">{{chart?'数据明细':'返回曲线'}}</button>
+<footer v-if="rows.length"><span>共 {{rows.length}} 条</span><button v-if="tab===RecordTab.history" @click="chart=!chart">{{chart?'数据明细':'返回曲线'}}</button>
 <template v-if="!chart"><button :disabled="!page" @click="page--">上一页</button>{{page+1}} / {{Math.ceil(rows.length/10)}}<button :disabled="(page+1)*10>=rows.length" @click="page++">下一页</button></template></footer>
 </div></section>
 </template>
-
