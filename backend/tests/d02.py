@@ -75,7 +75,8 @@ def run():
                 gap = query("SELECT started_at,ended_at FROM acquisition_event e WHERE reason='STORAGE_GAP' "
                             "AND NOT EXISTS(SELECT 1 FROM sample_batch b WHERE b.request_id=e.request_id)")
                 start, end = map(int, gap.split())
-                assert start < end <= rows[0]['sentAt']
+                assert start < rows[0]['sentAt'] <= rows[0]['receivedAt'] <= end
+                assert client.call('station')['lines']['L1']['recoveredAt'] == end
                 print('D07 gap', start, end, 'new', rows[0]['receivedAt'], '11/162/4 OK', flush=True)
 
 

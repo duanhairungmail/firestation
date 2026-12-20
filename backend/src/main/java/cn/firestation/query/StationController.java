@@ -2,7 +2,9 @@ package cn.firestation.query;
 
 import cn.firestation.storage.Sample;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -11,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
@@ -20,9 +23,13 @@ import java.util.Set;
 public final class StationController {
     private final MonitorQueryService query;
     private final byte[] password;
+    private final LoginThrottle throttle = new LoginThrottle(System::nanoTime);
+    private final long lifetime;
 
-    public StationController(MonitorQueryService query) {
+    public StationController(MonitorQueryService query, @Value("${admin.session-lifetime:20m}") Duration duration) {
         this.query = query;
+        lifetime = duration.toNanos();
+        if (lifetime < 1_000_000) throw new IllegalArgumentException("管理员会话时限必须为正");
         String secret = System.getenv("FIRE_ADMIN_PASSWORD");
         if (secret == null || secret.isBlank()) throw new IllegalStateException("缺少 FIRE_ADMIN_PASSWORD");
         this.password = secret.getBytes(StandardCharsets.UTF_8);
@@ -34,23 +41,25 @@ public final class StationController {
 
     @PostMapping(value = "/session", consumes = "application/json")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void login(@RequestBody Login login, HttpServletRequest request) {
+    public void login(@RequestBody Login login, HttpServletRequest request, HttpServletResponse response) {
         if (!request.getParameterMap().isEmpty()) throw badRequest();
-        if (!"admin".equals(login.account()) || login.password() == null ||
-                !MessageDigest.isEqual(password, login.password().getBytes(StandardCharsets.UTF_8))) {
+        if (!throttle.accept(() -> "admin".equals(login.account()) && login.password() != null &&
+                MessageDigest.isEqual(password, login.password().getBytes(StandardCharsets.UTF_8)))) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         // 每次成功登录都更换会话，旧 Cookie 即使被重放也不能再读取。
         HttpSession previous = request.getSession(false);
-        if (previous != null) previous.invalidate();
-        request.getSession(true).setAttribute("admin", true);
+        invalidate(previous);
+        var session = request.getSession(true);
+        session.setAttribute("adminDeadline", System.nanoTime() + lifetime);
+        response.setHeader("X-Session-Remaining-Ms", Long.toString(remaining(session)));
     }
 
     @DeleteMapping("/session")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request) {
         authorize(request);
-        request.getSession(false).invalidate();
+        invalidate(request.getSession(false));
     }
 
     @GetMapping("/station")
@@ -81,13 +90,30 @@ public final class StationController {
     /** 单独保留早期模拟器的原帧核对能力，避免遗漏 block 时退回无过滤原帧。 */
     @GetMapping("/devices/{id}/frames")
     public List<Sample> frames(HttpServletRequest request, @PathVariable String id) {
-        authorize(request);
-        return query.frames(id);
+        return query.frames(authorize(request), id);
+    }
+
+    // 自动查询会刷新容器的空闲时间，绝对截止点仅在登录成功时设置。
+    static long remaining(HttpSession session) {
+        try {
+            if (session != null && session.getAttribute("adminDeadline") instanceof Long deadline) {
+                return Math.max(0, (deadline - System.nanoTime()) / 1_000_000);
+            }
+        } catch (IllegalStateException invalidated) {
+            // 另一标签页已注销。
+        }
+        return 0;
+    }
+
+    private static void invalidate(HttpSession session) {
+        if (session == null) return;
+        try { session.invalidate(); } catch (IllegalStateException alreadyClosed) { /* 另一请求已退出 */ }
     }
 
     private static String authorize(HttpServletRequest request, String... names) {
         var session = request.getSession(false);
-        if (session == null || !Boolean.TRUE.equals(session.getAttribute("admin"))) {
+        if (remaining(session) == 0) {
+            invalidate(session);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         // 空值、重复值和拼错的键都不能悄悄变成默认条件，特别是回路和时间边界。

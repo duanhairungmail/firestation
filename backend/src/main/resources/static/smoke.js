@@ -16,20 +16,19 @@ function append(parent, tag, text, style = '') {
 }
 
 async function api(path, method = 'GET', body) {
-  const response = await fetch('/api/v1/' + path, {
-    method, cache:'no-store', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
-  })
-  if (!response.ok) throw new Error(response.status === 401 ? '请使用站内管理员口令登录' : '查询失败，请检查站端服务与存储')
-  if (response.status !== 204) return response.json()
+  return monitor.request(path, AbortSignal.timeout(10000), method, body)
 }
 
-function render(latest, history, block) {
+function render(latest, history, block, start) {
   $('#cards').replaceChildren()
-  for (const {reading:r, freshness, reason} of latest.blocks) {
+  const badges = new Map()
+  for (const b of latest.blocks) {
+    const {reading:r, freshness, reason} = b
     const card = append($('#cards'), 'article', '')
     const row = append(card, 'div', '', 'row')
     append(row, 'h2', r.block + (r.block === 'S01' ? '　烟雾' : '　环境与供电'))
-    append(row, 'strong', states[freshness] + (freshness === 'LAST_KNOWN' ? ' · ' + reason : ''), freshness)
+    const cause = reason === 'CLOCK_ANOMALY' ? ' · 时钟异常' : freshness === 'LAST_KNOWN' ? ' · ' + reason : ''
+    badges.set(b, append(row, 'strong', states[freshness] + cause + monitor.warning(b), freshness))
     const values = append(card, 'div', '', 'points')
     for (const p of r.points) {
       const container = append(values, 'div', '')
@@ -38,6 +37,10 @@ function render(latest, history, block) {
     }
     append(card, 'small', r.receivedAt == null ? '暂无有效采样' : '采集于 ' + time(r.receivedAt))
   }
+  monitor.watch(latest.blocks, start, b => {
+    badges.get(b).className = ''
+    badges.get(b).textContent = '待核实' + monitor.warning(b)
+  })
   $('#raw').textContent = block === 'S01' ? '原始字 1' : '原始字 14 / 15 / 16 / 17'
   $('tbody').replaceChildren()
   for (const r of history) {
@@ -55,6 +58,8 @@ function render(latest, history, block) {
 
 function reset(message) {
   generation++
+  monitor.clearBlocks()
+  for (const selector of ['#cards','tbody','#note','#device']) $(selector).replaceChildren()
   clearTimeout(timer)
   $('main').hidden = true
   $('#login').hidden = false
@@ -69,9 +74,10 @@ async function refresh() {
   const path = 'devices/' + encodeURIComponent($('#device').value)
   const block = $('#block').value
   try {
+    const start = performance.now()
     const [latest, history] = await Promise.all([api(path + '/latest'), api(path + '/history?limit=50&block=' + block)])
     if (current !== generation) return
-    render(latest, history.items, block)
+    render(latest, history.items, block, start)
     timer = setTimeout(refresh, 2000)
   } catch (error) {
     if (current === generation) reset(error.message)
@@ -106,4 +112,5 @@ $('#logout').onclick = async () => {
 }
 $('#device').onchange = $('#block').onchange = () => { $('main').hidden = true; refresh() }
 $('#refresh').onclick = refresh
+monitor.onExpire(reset)
 start()

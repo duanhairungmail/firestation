@@ -25,8 +25,12 @@ node_modules/
 # 本地测试、前后端自动化验收脚本和 Java 测试源码
 /test/
 /tests/
-/backend/tests/
-/backend/src/test/
+/backend/tests/*
+!/backend/tests/audit.py
+!/backend/tests/audit-browser.mjs
+/backend/src/test/**/*
+!/backend/src/test/**/
+!/backend/src/test/**/*AuditTest.java
 /frontend/tests/
 
 # 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置

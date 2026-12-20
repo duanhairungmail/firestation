@@ -13,6 +13,7 @@
     <version>0.1.0</version>
     <properties>
         <java.version>21</java.version>
+        <vue.dir>${project.basedir}/../frontend/node_modules/vue</vue.dir>
         <mysql.version>8.4.0</mysql.version>
     </properties>
     <dependencies>
@@ -50,7 +51,7 @@
                 <directory>src/main/resources</directory>
             </resource>
             <resource>
-                <directory>../frontend/node_modules/vue</directory>
+                <directory>${vue.dir}</directory>
                 <targetPath>static/vue</targetPath>
                 <includes>
                     <include>dist/vue.global.prod.js</include>
@@ -62,6 +63,45 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>check-vue-inputs</id>
+                        <phase>validate</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration><target>
+                            <!-- 增量打包也必须检查源目录，不能借用上次的 classes。 -->
+                            <fail message="Vue dist/vue.global.prod.js or LICENSE missing or empty. Run npm ci in frontend.">
+                                <condition><not><resourcecount count="2">
+                                    <restrict>
+                                        <fileset dir="${vue.dir}" erroronmissingdir="false" includes="dist/vue.global.prod.js,LICENSE"/>
+                                        <size when="greater" size="0"/>
+                                    </restrict>
+                                </resourcecount></not></condition>
+                            </fail>
+                        </target></configuration>
+                    </execution>
+                    <execution>
+                        <id>check-vue-archive</id>
+                        <phase>verify</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration><target>
+                            <fail message="Packaged JAR lacks Vue runtime or LICENSE">
+                                <condition><not><resourcecount count="2">
+                                    <restrict>
+                                        <zipfileset src="${project.build.directory}/${project.build.finalName}.jar"
+                                            includes="BOOT-INF/classes/static/vue/dist/vue.global.prod.js,BOOT-INF/classes/static/vue/LICENSE"/>
+                                        <size when="greater" size="0"/>
+                                    </restrict>
+                                </resourcecount></not></condition>
+                            </fail>
+                        </target></configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

@@ -31,6 +31,7 @@ public final class QueryTrace extends OncePerRequestFilter {
         response.setHeader("X-Request-Trace-Id", trace);
         response.setHeader("X-Server-Time", Long.toString(System.currentTimeMillis()));
         response.setHeader("Cache-Control", "no-store");
+        response.setHeader("X-Session-Remaining-Ms", Long.toString(StationController.remaining(request.getSession(false))));
         try {
             chain.doFilter(request, response);
         } finally {

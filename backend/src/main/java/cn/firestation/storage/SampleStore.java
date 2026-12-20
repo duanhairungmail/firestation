@@ -190,7 +190,10 @@ public final class SampleStore implements SampleWriter {
 
     @Override public void event(Event event) {
         try (var session = factory.openSession(true)) {
-            expect(session.getMapper(SampleMapper.class).event(event), 1);
+            var mapper = session.getMapper(SampleMapper.class);
+            // 缺口事件提交后确认可能丢失。按相同事件号核实，避免重试生成第二个缺口。
+            if ("STORAGE_GAP".equals(event.reason()) && mapper.matchingGap(event) == 1) return;
+            expect(mapper.event(event), 1);
         }
     }
 
@@ -266,7 +269,9 @@ public final class SampleStore implements SampleWriter {
         try (var session = snapshot()) {
             var mapper = session.getMapper(SampleMapper.class);
             long ceiling = cursor == null ? mapper.maximum(f.deviceId(), f.block()) : cursor.ceiling();
-            List<Sample> rows = mapper.page(f, cursor, ceiling, limit+1);
+            // 固定点表的工程量查询先取批次。按明细筛选会把损坏批次误当成空窗。
+            var selection = complete ? new Filter(f.deviceId(), f.block(), f.from(), f.to(), null, null) : f;
+            List<Sample> rows = mapper.page(selection, cursor, ceiling, limit+1);
             Cursor next = null;
             if (rows.size() > limit) {
                 rows = rows.subList(0, limit);
@@ -287,7 +292,7 @@ public final class SampleStore implements SampleWriter {
         return rows.stream().map(s -> {
             var values = groups.getOrDefault(s.sampleId(), List.of());
             if (values.size() != points.require(s.deviceId(), s.block()).size()) {
-                throw new IllegalStateException("批次明细不完整 " + s.sampleId());
+                throw new IncompleteBatch(s.sampleId());
             }
             return new Batch(s, values.stream().filter(v -> f == null ||
                     ((f.loopNo() == null || f.loopNo() == v.scopeNo()) &&

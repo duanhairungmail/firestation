@@ -23,11 +23,14 @@ import java.util.stream.Collectors;
 /** 只读取台账、通信状态和已提交数据。没有刷新设备、发送指令或补写样本的入口。 */
 @Service
 public final class MonitorQueryService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MonitorQueryService.class);
     private final StationCatalog catalog;
     private final PollCoordinator coordinator;
     private final SampleWriter writer;
     private final PageTokens tokens = new PageTokens();
     private final Map<String, List<ReadPlan>> byDevice;
+    // 无单调证明时，每个区块只记最近已判过期的批次，防止回拨到接收时间之后又变年轻。
+    private final Map<ReadPlan, Long> expiredSequences = new java.util.concurrent.ConcurrentHashMap<>();
 
     public MonitorQueryService(StationCatalog catalog, PollCoordinator coordinator, SampleWriter writer) {
         this.catalog = catalog;
@@ -42,7 +45,7 @@ public final class MonitorQueryService {
     public record StationView(String requestTraceId, long serverTime, String stationId, String name,
                               String mode, String timeZone, boolean simulation, String runId,
                               List<String> modules, String brokerState, String storageState,
-                              Set<String> pausedBuses, List<BlockStatus> plans) {}
+                              Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines) {}
     public record Page<T>(String requestTraceId, long serverTime, List<T> items, String nextCursor) {}
     public record DeviceView(String deviceId, String name, String module, String busId, int slaveAddr,
                              List<BlockView> blocks) {}
@@ -51,7 +54,7 @@ public final class MonitorQueryService {
                          Map<Integer, String> loopLocations) {}
     public record BlockView(String block, String sampleId, Long receivedAt, String ruleVersion, String brokerState,
                             Long lastAttemptAt, String lastResult, Long lastValidAt, String freshness,
-                            Long ageMs, String reason, Reading reading) {}
+                            Long ageMs, String reason, Reading reading, long remainingMs, PollCoordinator.LineState line) {}
     public record Reading(String block, String sampleId, String requestId, Long receivedAt, String ruleVersion,
                           Long blockSeq, List<?> points, List<SampleWriter.Value> diagnostics) {}
 
@@ -69,7 +72,7 @@ public final class MonitorQueryService {
         // 存储状态表示采集是否暂停。即使故障期间读库失败，站点接口仍能提供暂停线路。
         return new StationView(trace, System.currentTimeMillis(), config.id(), config.id(), config.mode(),
                 "Asia/Shanghai", config.simulation(), coordinator.runId(), catalog.modules(), broker(status),
-                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans);
+                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines());
     }
 
     private List<ReadPlan> devicePlans(String id) {
@@ -90,7 +93,7 @@ public final class MonitorQueryService {
         if (keyword != null && keyword.length() > 64) throw invalid("关键字不能超过 64 个字符");
         String context = "devices:" + module + ":" + Objects.toString(keyword, "");
         String after = tokens.decode(context, cursor);
-        return stored(() -> {
+        return stored(trace, () -> {
             var page = writer.devices(module, keyword, after, limit);
             var status = coordinator.status();
             long now = System.currentTimeMillis();
@@ -115,7 +118,7 @@ public final class MonitorQueryService {
         var first = plans.getFirst();
         var device = first.device();
         if (loop != null && !device.loops().contains(loop)) throw invalid("该设备没有指定回路");
-        return stored(() -> {
+        return stored(trace, () -> {
             // 先取同一读快照的指针、明细与配置，再观察通信。若两者之间有新提交，
             // 只有 sampleId 完全匹配才允许使用其单调时钟和本次连接的提交证明。
             var snapshot = writer.snapshot(device);
@@ -125,7 +128,7 @@ public final class MonitorQueryService {
                 var batch = snapshot.batches().stream().filter(b -> plan.block().name().equals(b.sample().block()))
                         .findFirst().orElse(null);
                 // 回路筛选只收窄 C72，C00 的两个设备级状态字仍然各出现一次。
-                var data = reading(plan, batch, snapshot.settings(), plan.block() == Block.C72 ? loop : null, null);
+                var data = reading(trace, plan, batch, snapshot.settings(), plan.block() == Block.C72 ? loop : null, null);
                 return view(plan, batch == null ? null : batch.sample(), status, now, data);
             }).toList();
             return new Latest(trace, now, id, snapshot.name(), device.module(), first.busId(), device.slave(),
@@ -134,20 +137,33 @@ public final class MonitorQueryService {
     }
 
     /** 列表与详情共用四态裁决。无样本优先，随后判断过期。离线或失败不能改变原采集时刻。 */
-    private BlockView view(ReadPlan plan, Sample sample, PollCoordinator.Status status, long now, Reading reading) {
+    BlockView view(ReadPlan plan, Sample sample, PollCoordinator.Status status, long now, Reading reading) {
         var proof = status.observations().get(plan);
         String id = sample == null ? null : sample.sampleId();
         Long received = sample == null ? null : sample.receivedAt();
         Long age = null;
+        var line = status.lines().get(plan.busId());
         String state = "UNKNOWN", reason = "NO_SAMPLE";
         if (sample != null) {
             boolean same = proof != null && id.equals(proof.sampleId());
-            age = same ? proof.ageMs() : Math.max(0, now - received);
-            if (age >= catalog.config().expiryMs()) {
+            if (same) age = proof.ageMs();
+            else if (now >= received) {
+                long wallAge = now - received;
+                if (wallAge >= catalog.config().expiryMs()) {
+                    expiredSequences.merge(plan, sample.blockSeq(), Math::max);
+                    age = wallAge;
+                } else if (sample.blockSeq() > expiredSequences.getOrDefault(plan, 0L)) {
+                    age = wallAge;
+                }
+            }
+            if (age == null) {
+                reason = "CLOCK_ANOMALY";
+            } else if (age >= catalog.config().expiryMs()) {
                 state = "STALE";
                 reason = "EXPIRED";
             } else {
-                if (status.pausedBuses().contains(plan.busId())) reason = "STORAGE_PAUSED";
+                if ("FAILED".equals(line.task())) reason = "WORKER_FAILED";
+                else if (status.pausedBuses().contains(plan.busId())) reason = "STORAGE_PAUSED";
                 else if (!status.connected()) reason = "OFFLINE";
                 else if (!same || !id.equals(status.fresh().get(plan))) reason = "UNCONFIRMED";
                 else reason = proof.failure();
@@ -156,7 +172,7 @@ public final class MonitorQueryService {
         }
         return new BlockView(plan.block().name(), id, received, sample == null ? plan.device().profile() : sample.profile(),
                 broker(status), proof == null ? null : proof.lastAttemptAt(), proof == null ? null : proof.lastResult(),
-                received, state, age, reason, reading);
+                received, state, age, reason, reading, "FRESH".equals(state) ? catalog.config().expiryMs() - age : 0, line);
     }
 
     public Page<Reading> history(String trace, String id, String block, long from, long to, Integer loop,
@@ -179,9 +195,9 @@ public final class MonitorQueryService {
         if (metric != null && !supports(code, metric)) throw invalid("指标不属于该区块");
         var filter = new Filter(id, block, from, to, loop, metric);
         var position = tokens.history(filter, cursor);
-        return stored(() -> {
+        return stored(trace, () -> {
             var page = writer.completeHistory(filter, position, limit);
-            var items = page.batches().stream().map(batch -> reading(plan, batch, page.settings(), loop, metric)).toList();
+            var items = page.batches().stream().map(batch -> reading(trace, plan, batch, page.settings(), loop, metric)).toList();
             return new Page<>(trace, System.currentTimeMillis(), items, tokens.history(page.next()));
         });
     }
@@ -195,7 +211,18 @@ public final class MonitorQueryService {
 
     /** 先校验、换算完整批次，再裁剪返回点。只查温度时仍返回同批地址 14 与 15。
      * 符号本身是诊断字，单独查询 tempsign 时只在 diagnostics 返回，避免当作另一项温度。 */
-    private static Reading reading(ReadPlan plan, Batch batch, Map<Integer, Boolean> settings,
+    private static Reading reading(String trace, ReadPlan plan, Batch batch, Map<Integer, Boolean> settings,
+                                   Integer loop, String metric) {
+        try {
+            return resolve(plan, batch, settings, loop, metric);
+        } catch (RuntimeException error) {
+            log.error("原帧复核失败 requestTraceId={} sampleId={} cause={}", trace,
+                    batch == null ? null : batch.sample().sampleId(), error.getClass().getSimpleName());
+            throw error;
+        }
+    }
+
+    private static Reading resolve(ReadPlan plan, Batch batch, Map<Integer, Boolean> settings,
                                    Integer loop, String metric) {
         List<?> points = switch (plan.block()) {
             case C72, C00 -> CurrentValueResolver.resolve(plan, batch, settings).stream()
@@ -216,19 +243,23 @@ public final class MonitorQueryService {
                 s.blockSeq(), points, diagnostics);
     }
 
-    public List<Sample> frames(String id) {
+    public List<Sample> frames(String trace, String id) {
         var device = devicePlans(id).getFirst().device();
-        return stored(() -> writer.history(device));
+        return stored(trace, () -> writer.history(device));
     }
 
     private static ResponseStatusException invalid(String reason) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
     }
 
-    private static <T> T stored(Supplier<T> read) {
+    private static <T> T stored(String trace, Supplier<T> read) {
         try {
             return read.get();
         } catch (RuntimeException unavailable) {
+            var cause = unavailable.getCause();
+            log.error("查询失败 requestTraceId={} type={} cause={} sampleId={}", trace,
+                    unavailable.getClass().getSimpleName(), cause == null ? null : cause.getClass().getSimpleName(),
+                    unavailable instanceof SampleWriter.IncompleteBatch e ? e.sampleId : null);
             // 既不能把读失败包装为空集合，也不能返回无法与原帧核对的部分批次。
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "存储不可用或批次校验失败");
         }

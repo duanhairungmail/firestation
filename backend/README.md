@@ -16,7 +16,7 @@
 
 ## 在本机复现
 
-阶段 08 在构建时复用同一工作区 frontend 的锁定依赖。首次构建先在 frontend 执行 `npm.cmd ci`（已安装可跳过）。检查 `frontend/node_modules/vue/dist/vue.global.prod.js` 和 Vue 的 LICENSE 存在。Maven 将二者打入 JAR，站端运行时不需要 Node 或 CDN。
+阶段 08 在构建时复用同一工作区 frontend 的锁定依赖。首次构建先在 frontend 执行 `npm.cmd ci`（已安装可跳过）。Maven 在 validate 检查 Vue 运行库和 LICENSE 的源文件，在 verify 核对可执行 JAR 内两个条目均非空。首次使用需缓存 maven-antrun-plugin 3.1.0 及其依赖。站端运行时不需要 Node 或 CDN。
 
 在 backend 目录打开 PowerShell。以下命令使用本机 IntelliJ 附带的工具，环境变量只影响当前终端。首次在其他机器构建时可使用任意本地 Java 21 JDK 和 Maven 3.9.9，去掉离线参数并允许 Maven 解析依赖。
 
@@ -27,11 +27,14 @@ $maven = Join-Path $idea 'plugins\maven\lib\maven3\bin\mvn.cmd'
 & $maven "-Dmaven.repo.local=$PWD/target/m2" -o verify
 python tests/d02.py
 python tests/p01.py
+python -B -X utf8 tests/audit.py
 ```
 
 回归需要 PATH 上的 python、mysql 和 mysqld。本次使用 Python 3.14.7 标准库。脚本启动临时 MySQL、测试 MQTT 对端及打包后的 Java 进程，选择本机临时端口和随机测试口令，完成后停止进程、释放临时库。不会使用原站的配置、常驻 MySQL 或 EMQX。测试日志在 target 下。d02.py 包含预期的请求号冲突 ERROR 日志，以最终断言和进程退出码判断结果。运行时请保留 Python 断言。
 
-本机为避免改动用户级 Maven 仓库，将本次可离线复用的缓存放在 target/m2。清理 target 会删除此缓存。有网络时也可在常规 Maven 环境直接执行 `mvn verify`。
+本机可离线复用的缓存放在 target/m2。清理 target 会删除此缓存。有网络时也可在常规 Maven 环境直接执行 `mvn verify`。
+
+审计专项 `tests/audit.py` 还使用 Node、Chrome 和 frontend 已安装的 playwright-core。它在回环测试库注入慢事件、持续写入失败和损坏明细，并用 8 秒临时会话检查页面到期清屏。测试夹具保留建库、故障注入与关闭实例权限，JAR 只拿到对应站点的运行账号。每次初始化都核对授权清单。
 
 ## 三个独立模拟站
 
@@ -65,6 +68,10 @@ SOURCE db/02-seed.sql
 
 启动后打开 [模拟站首页](http://127.0.0.1:18080/)，使用 admin 和本次配置的管理员口令。登录后从站点接口加载模块，按名称或编号筛选设备。列表、详情默认 2 秒刷新，可选 1、2、5、10 或 30 秒。查询失败时保留带时间的旧值并停止刷新。恢复后点“重试”。
 
+管理员会话最长 20 分钟，可通过 `admin.session-lifetime` 调整。自动刷新不会延长该时限，响应头 `X-Session-Remaining-Ms` 给出剩余时间。登录连续失败 5 次后，本进程暂停接受新登录 30 秒。冷却期间不延长等待，已登录的读取不受影响。
+
+列表和详情的每个区块都带 `remainingMs` 与 `line`。页面从请求发起时保守计时，到期或转入后台后撤销“有效”，保留原值与采集时间，收到新证明后才能恢复。缺少单调计时且墙钟异常时返回 `CLOCK_ANOMALY` 和空年龄。工程量历史先按整批分页、核对原帧与明细，最后按回路和指标裁剪。
+
 - 详情按区块核对规则、原始字和 sampleId。电流表点回路号后展开对照栏，设备级状态字始终单列。latest 新增 loopLocations，按回路号提供查询时的台账位置，空位置不猜测。
 - 从测点打开历史。站点时间为 UTC+8，查询含起点、不含终点。每页样本按采集时间倒序，趋势为本页正序散点。切换条件后重新取首页，历史不定时轮询。
 - 阶段 08 复现需要与 05 相同的 Chrome、Node、playwright-core 和本地隔离环境。执行下方命令，结果在 target/b08-年月日-时分秒。分组重跑可在命令尾追加 single、B01、S01、B02、C02、B05、S05、C05、B06、dual、B08、S08、C08、Q1、Q3、Q12、Qmix。B02 组包含 B03、B04。B06 的等长计划另见 Maven verify 中 RequestSlotTest 的 T04，正式下行仍限四块。
@@ -81,7 +88,7 @@ python -X utf8 tests/b08.py
 | --- | --- |
 | POST /session | JSON 正文传 account 和 password。成功返回 204，后续请求携带会话 Cookie |
 | DELETE /session | 注销当前登录会话，返回 204 |
-| GET /station | name 沿用站号，timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅，storageState 和 pausedBuses 反映采集暂停情况 |
+| GET /station | name 沿用站号，timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅。pausedBuses 包含尚未关闭存储缺口的线路，lines 按线路返回任务状态、进度时间、退出原因及存储状态 |
 | GET /devices | 可传 module（smoke 或 current）、keyword（编号或名称的字面子串）、cursor、limit。按设备编号升序，附区块时效摘要 |
 | GET /devices/{id}/latest | 每块独立的时效、通信记录和 reading。可传 loopNo=1～6 筛选 C72，C00 保留设备级两字 |
 | GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit。例如 `/api/v1/devices/S-A/history?block=S14&metric=temperature` |
@@ -101,7 +108,7 @@ python -X utf8 tests/b08.py
 | station | 校验模式、模拟库、物理线路、主题、从站、设备标识、计时与模块，编译不可变计划 |
 | smoke、current | 绑定各自点表版本、回路和只读区块，不持有网络或数据库连接 |
 | acquisition | PollCoordinator 为每条物理线创建一个 BusWorker。RequestSlot 串行裁决，MqttTransport 核对会话与精确主题，FrameValidator 校验并生成 UINT16 字数组 |
-| storage | MyBatis 负责台账核验、区块批次与测点、最新指针事务、异常事件及快照分页。失败时暂停受影响线路，探测恢复后重新轮询 |
+| storage | MyBatis 负责台账核验、区块批次与测点、最新指针事务、异常事件及快照分页。失败进入 PAUSED，每 2 秒探测，核对后进入 TRIAL。新采样完整提交后记录恢复时间，缺口事件写入成功后解除故障 |
 | query | 管理员会话、本站菜单范围、状态和历史。只读接口没有向调度器下发命令的路径 |
 | simulator | 独立 Python 网关、真实 EMQX 启动器、场景表、双线配置和离线核对，不进入 JAR |
 | tests | 保留阶段 01、02 的固定帧和简化 MQTT 对端回归 |

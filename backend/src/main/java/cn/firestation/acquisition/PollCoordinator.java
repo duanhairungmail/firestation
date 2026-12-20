@@ -45,7 +45,8 @@ public final class PollCoordinator {
     private final MqttTransport mqtt;
     private final SampleWriter writer;
     private final ScheduledExecutorService executor;
-    private final Set<String> paused = ConcurrentHashMap.newKeySet();
+    public record LineState(String task, long progressAt, String exitReason, boolean expectedStop,
+                            String storage, Long gapStartedAt, Long recoveredAt) {}
     // 每个区块仅保留一条不可变记录。即使从未成功，查询也能区分尚未发送与已超时。
     private final ConcurrentMap<ReadPlan, Attempt> attempts = new ConcurrentHashMap<>();
     private record Attempt(long sentAt, String result, Confirmation valid) {}
@@ -84,13 +85,19 @@ public final class PollCoordinator {
     public String runId() { return runId; }
     public record Observation(String sampleId, long ageMs, String failure, long lastAttemptAt, String lastResult) {}
     public record Status(boolean connected, Set<String> pausedBuses, Map<ReadPlan, String> fresh,
-                         Map<ReadPlan, Observation> observations) {}
+                         Map<ReadPlan, Observation> observations, Map<String, LineState> lines) {}
 
     /** 一次查询只读取一个会话和一个时刻，防止重连瞬间出现“已离线但部分块仍新鲜”。 */
     public Status status() {
         Session session = mqtt.current();
         long now = System.nanoTime();
-        var faults = Set.copyOf(paused);
+        var lines = new HashMap<String, LineState>();
+        var faults = new java.util.HashSet<String>();
+        for (var worker : workers) {
+            var state = worker.state;
+            lines.put(worker.bus.id(), state);
+            if (state.gapStartedAt() != null) faults.add(worker.bus.id());
+        }
         var fresh = new HashMap<ReadPlan, String>();
         var observations = new HashMap<ReadPlan, Observation>();
         attempts.forEach((plan, attempt) -> {
@@ -104,12 +111,13 @@ public final class PollCoordinator {
                     last.failure, attempt.sentAt(), attempt.result()));
             // 阶段 04 的站点摘要只证明本会话曾在有效期内成功提交。
             // 详情另外检查该批之后最近一次尝试的结果，不能以失败时刻重置样本年龄。
-            if (last.session == session && !faults.contains(plan.busId()) && age >= 0
+            if (session != null && last.session == session && !faults.contains(plan.busId()) && age >= 0
+                    && !"FAILED".equals(lines.get(plan.busId()).task())
                     && age < MILLISECONDS.toNanos(config.expiryMs())) {
                 fresh.put(plan, last.sampleId);
             }
         });
-        return new Status(session != null, faults, Map.copyOf(fresh), Map.copyOf(observations));
+        return new Status(session != null, Set.copyOf(faults), Map.copyOf(fresh), Map.copyOf(observations), Map.copyOf(lines));
     }
 
     @PreDestroy
@@ -134,10 +142,30 @@ public final class PollCoordinator {
         private final Map<ReadPlan, Long> sequences = new HashMap<>();
         private Sample uncertain;
         private String failedRequest;
-        private long gapStart;
+        private SampleWriter.Event pendingGap;
         private long lastReport = System.nanoTime();
         private long rejectStart = System.currentTimeMillis();
+        // 只有线路线程写状态。读者一次取得不可变快照，试采期间仍显示同一缺口。
+        private volatile LineState state = new LineState(pollingEnabled ? "STARTING" : "DISABLED",
+                System.currentTimeMillis(), null, !pollingEnabled, "NOT_PAUSED", null, null);
+        private String probeError;
+        private long probeLogTime;
 
+        private void progress(String task) {
+            state = new LineState(task, System.currentTimeMillis(), null, false,
+                    state.storage(), state.gapStartedAt(), state.recoveredAt());
+        }
+
+        private boolean paused() { return "PAUSED".equals(state.storage()); }
+
+        private void revoke() {
+            // 仅撤销会话归属，保留原样本的单调计时和最近裁决。
+            for (var plan : plans) attempts.computeIfPresent(plan, (key, prior) -> {
+                var last = prior.valid();
+                return last == null ? prior : new Attempt(prior.sentAt(), prior.result(),
+                        new Confirmation(null, last.sampleId(), last.receivedNanos(), last.failure()));
+            });
+        }
         BusWorker(Bus bus) {
             this.bus = bus;
             slot = new RequestSlot(bus.id(), boundedResidual, System::nanoTime);
@@ -150,28 +178,33 @@ public final class PollCoordinator {
             Session last = null;
             long due = 0;
             long period = MILLISECONDS.toNanos(config.periodMs());
+            String exit = null;
             try {
                 while (!executor.isShutdown()) {
-                    if (paused.contains(bus.id())) {
+                    if (paused()) {
                         // 只探测数据库，不重放上次失败的帧。重新轮询时会生成新请求号。
                         SECONDS.sleep(2);
+                        if (executor.isShutdown()) break;
+                        progress("PROBING");
                         try {
                             writer.verify();
                             if (uncertain != null) {
                                 var result = writer.reconcile(uncertain);
-                                log.info("恢复核对 bus={} requestId={} committed={}", bus.id(), failedRequest, result != null);
+                                log.info("恢复核对 bus={} requestId={} committed={}", bus.id(), uncertain.requestId(), result != null);
                                 uncertain = null;
                             }
-                            record(failedRequest, "STORAGE_GAP", gapStart, 1);
-                            paused.remove(bus.id());
+                            if (pendingGap != null) closeGap();
+                            else state = new LineState("RUNNING", System.currentTimeMillis(), null, false,
+                                    "TRIAL", state.gapStartedAt(), null);
                             due = System.nanoTime();
-                            log.info("存储探测恢复 bus={}，重新轮询，缺口不补写", bus.id());
                         } catch (RuntimeException unavailable) {
+                            storageWarning(unavailable);
                             continue;
                         }
                     }
                     Session session = mqtt.current();
                     if (session == null) {
+                        if (!"OFFLINE".equals(state.task())) progress("OFFLINE");
                         if (last != null) {
                             last = null;
                             flushRejects(null);
@@ -181,6 +214,7 @@ public final class PollCoordinator {
                         continue;
                     }
                     if (last != session) {
+                        progress("RUNNING");
                         last = session;
                         due = System.nanoTime() + MILLISECONDS.toNanos(config.guardMs());
                     }
@@ -198,8 +232,17 @@ public final class PollCoordinator {
                     due = start + period;
                 }
             } catch (InterruptedException stopping) {
+                if (!executor.isShutdown()) exit = "INTERRUPTED";
                 Thread.currentThread().interrupt();
+            } catch (RuntimeException | Error failure) {
+                exit = failure.getClass().getSimpleName();
+                throw failure;
             } finally {
+                state = new LineState(exit == null ? "STOPPED" : "FAILED", state.progressAt(), exit,
+                        exit == null, state.storage(), state.gapStartedAt(), state.recoveredAt());
+                revoke();
+                if (exit != null) log.error("线路异常退出 runId={} bus={} cause={} lastProgress={}",
+                        runId, bus.id(), exit, state.progressAt());
                 log.info("线路任务结束 bus={} sent={} committed={} rejected={} timeouts={}",
                         bus.id(), sent, accepted, rejected, timeouts);
             }
@@ -207,7 +250,7 @@ public final class PollCoordinator {
 
         /** 长间隔分段等待，使断线和退出不会卡在一个完整轮询周期里。 */
         private boolean waitUntil(Session session, long end) throws InterruptedException {
-            while (!executor.isShutdown() && mqtt.current() == session && !paused.contains(bus.id())) {
+            while (!executor.isShutdown() && mqtt.current() == session && !paused()) {
                 long remaining = end - System.nanoTime();
                 if (remaining <= 0) return true;
                 NANOSECONDS.sleep(Math.min(remaining, MILLISECONDS.toNanos(100)));
@@ -217,6 +260,7 @@ public final class PollCoordinator {
 
         private void scan(Session session, long due) throws InterruptedException {
             int skipSlave = -1;
+            boolean blocked = true;
             for (ReadPlan plan : plans) {
                 if (plan.device().slave() == skipSlave) continue;
                 var snapshot = snapshots.get(plan);
@@ -225,9 +269,13 @@ public final class PollCoordinator {
                     log.debug("MQTT hold bus={} block={} reason=AMBIGUOUS", bus.id(), plan.block());
                     continue;
                 }
+                blocked = false;
                 if (!waitUntil(session, System.nanoTime() + delay)) break;
+                progress("RUNNING");
                 if (!poll(session, plan, snapshot, due)) skipSlave = plan.device().slave();
+                if (paused()) break;
             }
+            if (blocked) progress("BLOCKED");
             // 末块也留出观察窗口，及时归档无在途时的重复包；接收器本身不访问数据库。
             if (waitUntil(session, System.nanoTime() + MILLISECONDS.toNanos(config.guardMs()))) {
                 flushRejects(null);
@@ -254,14 +302,43 @@ public final class PollCoordinator {
         }
 
         private void pause(String requestId, Sample sample, RuntimeException error) {
-            if (!paused.add(bus.id())) return;
-            // 暂停使整线的有效证明失效。探测恢复本身不能把旧样本重新标成 FRESH。
-            plans.forEach(attempts::remove);
-            gapStart = System.currentTimeMillis();
-            failedRequest = requestId;
+            if (paused()) return;
+            long now = System.currentTimeMillis();
+            if (state.gapStartedAt() == null) failedRequest = requestId;
+            state = new LineState("PROBING", now, null, false, "PAUSED",
+                    state.gapStartedAt() == null ? now : state.gapStartedAt(), null);
+            revoke();
             uncertain = sample;
-            log.error("存储失败，暂停采集 runId={} bus={} requestId={} start={} reason={}",
-                    runId, bus.id(), requestId, gapStart, error.getClass().getSimpleName());
+            storageWarning(error);
+        }
+
+        private void storageWarning(RuntimeException error) {
+            String type = error.getClass().getSimpleName();
+            long now = System.nanoTime();
+            if (!type.equals(probeError) || now - probeLogTime >= MINUTES.toNanos(1)) {
+                log.error("存储失败，暂停采集 runId={} bus={} requestId={} start={} reason={}",
+                        runId, bus.id(), failedRequest, state.gapStartedAt(), type);
+                probeError = type;
+                probeLogTime = now;
+            }
+        }
+
+        /** 失败重试使用同一事件和首次新事务返回时间，绝不重放样本。 */
+        private void closeGap() {
+            writer.event(pendingGap);
+            long recovered = pendingGap.endedAt();
+            pendingGap = null;
+            state = new LineState("RUNNING", System.currentTimeMillis(), null, false, "NOT_PAUSED", null, recovered);
+            probeError = null;
+            log.info("采样提交恢复 bus={} recoveredAt={}，缺口不补写", bus.id(), recovered);
+        }
+
+        private void failed(ReadPlan plan, long sentAt, String reason) {
+            attempts.compute(plan, (key, prior) -> {
+                var last = prior == null ? null : prior.valid();
+                return new Attempt(sentAt, reason, last == null ? null :
+                        new Confirmation(last.session, last.sampleId, last.receivedNanos, reason));
+            });
         }
 
         /** 噪声在内存中按原因合并。无归属的消息只挂线路，不能给下一笔请求记错。 */
@@ -317,17 +394,12 @@ public final class PollCoordinator {
             try {
                 if (decision.frame() != null) {
                     outcome = commit(session, plan, decision.frame());
-                } else {
+                }
+                if (!"COMMITTED".equals(outcome) && !"STORAGE_FAILURE".equals(outcome)) {
+                    // 在事件写入前一次发布终态。写事件失败导致的整线暂停不能被覆盖。
+                    failed(plan, ctx.sentAt(), outcome);
                     if ("TIMEOUT".equals(outcome)) timeouts++;
                     report(requestId, outcome, ctx.sentAt(), 1);
-                }
-                if (!"COMMITTED".equals(outcome)) {
-                    String failure = outcome;
-                    attempts.compute(plan, (key, prior) -> {
-                        var last = prior == null ? null : prior.valid();
-                        return new Attempt(ctx.sentAt(), failure, last == null ? null :
-                                new Confirmation(last.session, last.sampleId, last.receivedNanos, failure));
-                    });
                 }
                 flushRejects(requestId);
                 // 完全无响应或发布结果未知时跳站。明确异常或有界台架 DAMAGED_C72
@@ -348,6 +420,19 @@ public final class PollCoordinator {
                 // 与 BUS_END 的接收至释放耗时分开，避免将排队和日志开销算进提交。
                 long beforeCommit = System.nanoTime();
                 var receipt = writer.commit(frame);
+                if (state.gapStartedAt() != null) {
+                    // 只有新的采样事务完整返回后才关闭缺口，核对旧请求不算恢复。
+                    long recovered = System.currentTimeMillis();
+                    pendingGap = new SampleWriter.Event(UUID.randomUUID().toString(), runId, bus.id(),
+                            failedRequest, "STORAGE_GAP", state.gapStartedAt(), recovered, 1);
+                    try {
+                        closeGap();
+                    } catch (RuntimeException eventFailure) {
+                        failed(plan, sample.sentAt(), "STORAGE_FAILURE");
+                        pause(sample.requestId(), null, eventFailure);
+                        return "STORAGE_FAILURE";
+                    }
+                }
                 log.debug("BUS_COMMIT request={} duration={}", sample.requestId(), System.nanoTime() - beforeCommit);
                 // 即使提交途中重连也要保留事务结果。status 按会话对象核对，不会给新会话续期。
                 if (receipt.latest()) {
@@ -361,13 +446,11 @@ public final class PollCoordinator {
                 return "COMMITTED";
             } catch (SmokeDecoder.OutOfRange invalid) {
                 // 事件与原请求关联，便于用隔离网关留存的测试帧逐字复查。拒收帧不进入有效历史。
-                String reason = "SMOKE_RANGE_" + invalid.address();
-                report(sample.requestId(), reason, sample.sentAt(), 1);
-                return reason;
+                return "SMOKE_RANGE_" + invalid.address();
             } catch (IllegalArgumentException invalid) {
-                report(sample.requestId(), "INVALID_SAMPLE", sample.sentAt(), 1);
                 return "INVALID_SAMPLE";
             } catch (RuntimeException error) {
+                failed(plan, sample.sentAt(), "STORAGE_FAILURE");
                 pause(sample.requestId(), sample, error);
                 return "STORAGE_FAILURE";
             }

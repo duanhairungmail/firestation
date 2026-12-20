@@ -8,6 +8,13 @@ import java.util.Set;
 
 /** 两库共用同一读写契约。所有查询只读已提交数据，当前会话的有效时间另由调度器维护。 */
 public interface SampleWriter {
+    final class IncompleteBatch extends IllegalStateException {
+        public final String sampleId;
+        public IncompleteBatch(String sampleId) {
+            super("批次明细不完整 " + sampleId);
+            this.sampleId = sampleId;
+        }
+    }
     record Value(String sampleId, int scopeNo, String metricKey, int address, int rawUint16,
                  String ruleVersion, String quality) {}
     record Batch(Sample sample, List<Value> values) {}

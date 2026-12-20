@@ -12,6 +12,8 @@ server:
         same-site: strict
         http-only: true
       timeout: 20m
+admin:
+  session-lifetime: 20m
 station:
   simulation: true
   database: mysql

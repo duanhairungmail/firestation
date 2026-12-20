@@ -99,6 +99,10 @@ interface SampleMapper {
             """)
     int event(Event event);
 
+    @Select("SELECT COUNT(*) FROM acquisition_event WHERE event_id=#{eventId} AND run_id=#{runId} " +
+            "AND bus_id=#{busId} AND reason=#{reason} AND started_at=#{startedAt} AND ended_at=#{endedAt}")
+    int matchingGap(Event event);
+
     @Select("SELECT " + COLUMNS + " FROM sample_batch WHERE device_id=#{id} AND module=#{module} " +
             "AND profile_version=#{profile}" + ORDER + "LIMIT 50")
     List<Sample> recent(Device device);

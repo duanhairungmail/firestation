@@ -14,6 +14,7 @@ const metrics = {
 }
 const states = { UNKNOWN: '首次未采', FRESH: '有效', LAST_KNOWN: '上次有效', STALE: '已过期' }
 const reasons = {
+  CLOCK_ANOMALY: '时钟异常，年龄未知', WORKER_FAILED: '线路任务异常退出',
   OFFLINE: '通信断开', EXPIRED: '超过有效期', TIMEOUT: '应答超时', STORAGE_PAUSED: '存储暂停',
   UNCONFIRMED: '等待本次连接采样', NO_SAMPLE: '暂无有效样本', DAMAGED_C72: '应答损坏'
 }
@@ -25,16 +26,7 @@ const time = ms => ms == null ? '—' : clock.format(ms) + '.' + String(ms % 100
 const localMs = value => Date.parse(value + '+08:00')
 const show = value => value ?? '—'
 
-async function request(path, signal, method = 'GET', body) {
-  const response = await fetch('/api/v1/' + path, {
-    signal, method, cache: 'no-store', credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : {}, body: JSON.stringify(body)
-  })
-  if (response.status === 204) return
-  const data = await response.json()
-  if (!response.ok) throw Object.assign(new Error(data.message), { status: response.status })
-  return data
-}
+const request = monitor.request
 
 // 每次登录重新挂载工作台。退出或失效会销毁整个子树，包括筛选、游标、选中设备和样本。
 const desk = {
@@ -53,8 +45,11 @@ const desk = {
     const status = b => {
       // 暂停时不能让原先的绿色“有效”继续充当实时证明。原时间和值仍留在界面供核对。
       if (error.value) return '缓存 · 未核实'
-      const cause = b.freshness === 'UNKNOWN' && b.lastResult && b.lastResult !== 'IN_FLIGHT' ? b.lastResult : b.reason
-      return states[b.freshness] + (cause ? ' · ' + (reasons[cause] || cause) : '')
+      if (b.freshness === 'PENDING') return '待核实' + monitor.warning(b)
+      let cause = b.reason === 'NO_SAMPLE' && b.lastResult && b.lastResult !== 'IN_FLIGHT' ? b.lastResult : b.reason
+      if (['STORAGE_PAUSED', 'WORKER_FAILED'].includes(cause)) cause = null
+      const label = cause === 'CLOCK_ANOMALY' ? '待核实' : states[b.freshness]
+      return label + (cause ? ' · ' + (reasons[cause] || cause) : '') + monitor.warning(b)
     }
 
     let active, timer
@@ -87,6 +82,7 @@ const desk = {
     async function load(clear = false) {
       stop()
       if (clear) {
+        monitor.clearBlocks()
         result.value = null
         error.value = ''
       }
@@ -95,10 +91,13 @@ const desk = {
       loading.value = true
       const timeout = setTimeout(() => current.abort(), 10000)
       try {
+        const start = performance.now()
         const data = await request(path(), current.signal)
         // abort 不能撤回已经进入微任务队列的回调。只有当前请求能提交结果、报错或布置下次刷新。
         if (active !== current) return
         result.value = data
+        const rows = result.value.blocks ?? result.value.items.flatMap(d => d.blocks ?? [])
+        monitor.watch(rows, start, b => { b.freshness = 'PENDING' })
         if (error.value) console.info('站内查询已恢复')
         error.value = ''
       } catch (e) {
@@ -183,6 +182,7 @@ const desk = {
     }
     document.addEventListener('visibilitychange', visibility)
     onUnmounted(() => {
+      monitor.clearBlocks()
       stop()
       document.removeEventListener('visibilitychange', visibility)
     })
@@ -197,10 +197,10 @@ createApp({
   components: { Desk: desk },
   setup() {
     const station = ref(null), password = ref(''), busy = ref(false), message = ref('')
-    function expire() {
+    function expire(reason = '会话已失效，请重新登录') {
       station.value = null
-      message.value = '会话已失效，请重新登录'
-      console.warn('管理员会话已失效')
+      message.value = reason
+      if (reason) console.warn('管理员会话已失效')
     }
     async function login() {
       if (busy.value) return
@@ -232,9 +232,7 @@ createApp({
         busy.value = false
       }
     }
-    // 浏览器后退缓存可能保留整个旧 DOM。页面离开时立即隐藏，恢复时重新加载登录页。
-    window.addEventListener('pagehide', () => { document.body.hidden = true })
-    window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
+    monitor.onExpire(expire)
     return { station, password, busy, message, names, login, logout, expire }
   }
 }).mount('#app')

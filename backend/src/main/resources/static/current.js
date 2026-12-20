@@ -10,10 +10,7 @@ let generation = 0, batches = [], index = 0
 for(let i=1;i<=6;i++) $('#loop').add(new Option('回路 ' + i,i))
 
 async function api(path, method='GET', data) {
-  const response = await fetch('/api/v1/' + path, {method,cache:'no-store',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
-  if (!response.ok) throw Error(response.status === 401 ? '请使用站内管理员口令登录' : '查询失败，请核对站端及存储')
-  if (response.status !== 204) return response.json()
+  return monitor.request(path, AbortSignal.timeout(10000), method, data)
 }
 
 function row(table, values, tag='td') {
@@ -26,13 +23,15 @@ function row(table, values, tag='td') {
   return tr
 }
 
-function renderLatest(latest) {
-  $('#stamp').textContent = '查询时间（上海） ' + time(latest.serverTime)
-  for (const {reading:r,freshness,reason} of latest.blocks) {
+function renderLatest(latest, start) {
+  $('#stamp').textContent = '查询时状态（上海） ' + time(latest.serverTime)
+  for (const b of latest.blocks) {
+    const {reading:r,freshness,reason} = b
     const prefix = r.block === 'C72' ? '#loop' : '#word'
     $(prefix+'Time').textContent = meta(r)
     $(prefix+'State').className = freshness
-    $(prefix+'State').textContent = states[freshness] + (reason ? ' · '+reason : '')
+    const label = reason === 'CLOCK_ANOMALY' ? '待核实 · 时钟异常' : states[freshness] + (reason ? ' · '+reason : '')
+    $(prefix+'State').textContent = label + monitor.warning(b)
     if (r.block === 'C72') {
       $('#matrix').replaceChildren()
       // 接口按原帧地址排序，表格按回路与业务键定位，不能假设数组每八个元素是一组。
@@ -50,6 +49,11 @@ function renderLatest(latest) {
       }
     }
   }
+  monitor.watch(latest.blocks, start, b => {
+    const badge = $(b.block === 'C72' ? '#loopState' : '#wordState')
+    badge.className = ''
+    badge.textContent = '待核实，请刷新' + monitor.warning(b)
+  })
 }
 
 function renderHistory() {
@@ -79,6 +83,10 @@ function renderHistory() {
 function reset(message) {
   generation++
   batches = []
+  monitor.clearBlocks()
+  for (const id of ['device','stamp','matrix','status','comparison','batch','page','loopTime','wordTime','loopState','wordState']) {
+    $('#'+id).replaceChildren()
+  }
   $('main').hidden = true
   $('form').hidden = false
   $('#notice').textContent = message
@@ -88,11 +96,12 @@ async function refresh() {
   const token = ++generation
   const path = 'devices/' + encodeURIComponent($('#device').value)
   try {
+    const start = performance.now()
     const [latest,history] = await Promise.all([api(path+'/latest'),api(path+'/history?limit=50&block='+$('#block').value)])
     if (token !== generation) return
     batches = history.items
     index = 0
-    renderLatest(latest)
+    renderLatest(latest, start)
     renderHistory()
     $('main').hidden = false
   } catch (error) { if (token === generation) reset(error.message) }
@@ -125,4 +134,5 @@ $('#device').onchange = $('#block').onchange = () => { $('main').hidden = true; 
 $('#loop').onchange = renderHistory
 $('#newer').onclick = () => { index--; renderHistory() }
 $('#older').onclick = () => { index++; renderHistory() }
+monitor.onExpire(reset)
 start()
