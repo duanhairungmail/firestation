@@ -9,6 +9,7 @@
     "check": "vue-tsc --noEmit",
     "build": "npm run check && vite build",
     "start": "electron .",
+    "demo": "electron . --demo",
     "desktop": "npm run build && npm start",
     "preview": "vite preview --host 127.0.0.1",
     "test:browser": "node tests/browser.mjs",

@@ -15,7 +15,7 @@ try {
   page.on('response', response => {
     if (response.status() >= 400) errors.push(response.url())
   })
-  const base = server.resolvedUrls.local[0]
+  const base = server.resolvedUrls.local[0] + 'vue.html'
   const click = name => page.getByRole('button', { name, exact: true }).click()
   async function login(account) {
     await page.fill('#user', account)
@@ -73,7 +73,7 @@ try {
 
   // 受限角色从管理入口登录，应直接进入各自的数据页。
   for (const [account, role, tabs] of [['oper', '操作员', 4], ['audit', '审计员', 1]]) {
-    await page.goto(base + 'vue.html#smoke')
+    await page.goto(base + '#smoke')
     await page.click('#admin-nav')
     await login(account)
     assert.ok((await page.locator('.role-screen header').innerText()).includes(role))
@@ -85,7 +85,7 @@ try {
   await page.goto(base + '#current')
   await page.waitForSelector('.loop-tile')
   assert.deepEqual(errors, [])
-  console.log('两个入口、操作员与审计员菜单通过')
+  console.log('演示入口、操作员与审计员菜单通过')
   await audit(browser, base)
 } finally {
   await browser?.close()

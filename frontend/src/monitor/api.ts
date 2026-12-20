@@ -1,0 +1,146 @@
+export type Module = 'smoke' | 'current'
+export interface Station {
+  stationId: string
+  name: string
+  runId: string
+  simulation: boolean
+  serverTime: number
+  modules: Module[]
+  brokerState: string
+  storageState: string
+  pausedBuses: string[]
+  plans: { deviceId: string, block: string, loops: number[] }[]
+}
+export interface Point {
+  metric: string
+  scopeNo: number
+  enabled?: boolean
+  quality: string
+  raw: number | null
+  value: number | null
+  unit: string | null
+  hex?: string
+  legacyValue?: number | null
+  legacyUnit?: string
+  protocolValue?: number | null
+  source: string
+}
+export interface Reading {
+  block: string
+  sampleId: string | null
+  requestId: string | null
+  receivedAt: number | null
+  ruleVersion: string
+  points: Point[]
+  diagnostics: {address: number, rawUint16: number}[]
+}
+export interface Block {
+  block: string
+  freshness: 'FRESH' | 'UNKNOWN' | 'STALE' | 'LAST_KNOWN' | 'UNCERTAIN'
+  reason: string | null
+  remainingMs: number
+  line: {task: string, storage: string}
+  lastResult: string | null
+  reading: Reading
+}
+export interface Device {
+  deviceId: string
+  name: string
+  module: Module
+  busId: string
+  slaveAddr: number
+}
+export interface Latest extends Device {
+  blocks: Block[]
+  loopLocations: Record<number, string>
+}
+export interface Frame {
+  block: string
+  deviceId: string
+  sampleId: string
+  requestId: string
+  receivedAt: number
+  rawFrame: string
+}
+export interface Page<T> {items: T[], nextCursor: string | null, requestTraceId: string}
+
+export const labels: Record<string, string> = {
+  smoke: '极早期', current: '剩余电流', smokeline: '热释离子数', temperature: '温度',
+  humidity: '湿度', voltage: '电压', totalLeakage: '总泄漏电流', resistiveLeakage: '阻性泄漏电流',
+  powerFactor: '功率因数', fundamental: '基波', h3: '三次谐波', h5: '五次谐波',
+  h7: '七次谐波', h9: '九次谐波', statusWord4: '设备状态字 4', statusWord5: '设备状态字 5',
+  FRESH: '有效', UNKNOWN: '缺测', LAST_KNOWN: '上次值', STALE: '已过期', UNCERTAIN: '待核实',
+}
+
+// 站端接口使用 UTC 毫秒，表单和导出固定按 UTC+8 展示，不受浏览器时区影响。
+export function time(ms: number | null) {
+  return ms == null ? '—' : new Date(ms + 8 * 3600000).toISOString().slice(0,23).replace('T',' ')
+}
+export function devicePath(id: string) {
+  return 'devices/' + encodeURIComponent(id) + '/'
+}
+
+export const channel = new BroadcastChannel('station-session')
+let lifetime = new AbortController()
+let deadline = Infinity
+let expiryTimer: number
+export function clearSession() {
+  lifetime.abort()
+  lifetime = new AbortController()
+  clearTimeout(expiryTimer)
+  deadline = Infinity
+}
+function expire() {
+  clearSession()
+  window.dispatchEvent(new Event('station-expired'))
+}
+channel.onmessage = expire
+document.addEventListener('visibilitychange', () => {
+  if (performance.now() >= deadline) expire()
+})
+window.addEventListener('pagehide', () => { document.body.hidden = true })
+window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
+
+// 响应只能缩短已有会话。注销、替换会话和页面切换均取消在途请求。
+export async function request<T>(path: string, signal?: AbortSignal, method = 'GET', body?: object): Promise<T> {
+  const login = method === 'POST'
+  const start = performance.now()
+  const timeout = AbortSignal.timeout(10000)
+  const combined = AbortSignal.any([lifetime.signal, timeout, ...(signal ? [signal] : [])])
+  try {
+    const res = await fetch('/api/v1/' + path, {
+      signal: combined, method, credentials: 'same-origin', cache: 'no-store',
+      headers: body ? {'Content-Type': 'application/json'} : {}, body: JSON.stringify(body),
+    })
+    const data = res.status === 204 ? undefined : await res.json().catch(() => undefined)
+    combined.throwIfAborted()
+    if (res.status === 401) {
+      if (!login && method !== 'DELETE') expire()
+      if (method === 'DELETE') return undefined as T
+      throw new Error(login ? '账号或口令错误，连续失败后请等待 30 秒再试' : '请重新登录')
+    }
+    if (!res.ok) {
+      const trace = res.headers.get('X-Request-Trace-Id')
+      throw new Error((data?.message || '站端请求失败，HTTP ' + res.status) + (trace ? ' · ' + trace : ''))
+    }
+    if (method === 'DELETE') return undefined as T
+    if ((login && res.status !== 204) || (!login && !data)) throw new Error('站端响应格式异常')
+    const end = start + Number(res.headers.get('X-Session-Remaining-Ms'))
+    deadline = login ? end : Math.min(deadline, end)
+    if (!(deadline > performance.now())) {
+      expire()
+      throw new Error('站端会话已到期，请重新登录')
+    }
+    clearTimeout(expiryTimer)
+    expiryTimer = window.setTimeout(expire, deadline - performance.now())
+    if (login) channel.postMessage('relogin')
+    return data
+  } catch (error) {
+    if (timeout.aborted) throw new Error('站端请求超时，请检查连接后重试')
+    if (error instanceof TypeError) throw new Error('无法连接站端，请检查后端服务')
+    throw error
+  }
+}
+export function message(e: unknown) {
+  return e instanceof Error ? e.message : '站端请求失败'
+}

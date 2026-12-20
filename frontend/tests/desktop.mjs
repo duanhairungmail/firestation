@@ -7,7 +7,7 @@ import { _electron as electron } from 'playwright-core'
 
 // 独立的临时用户目录隔离桌面端已有配置，测试退出时关闭本次创建的窗口。
 const profile = await mkdtemp(join(tmpdir(), 'firestation-qa-'))
-const app = await electron.launch({ args: ['--user-data-dir=' + profile, '.'], timeout: 15000 })
+const app = await electron.launch({ args: ['--user-data-dir=' + profile, '.', '--demo'], timeout: 15000 })
 try {
   const page = await app.firstWindow({ timeout: 10000 })
   page.setDefaultTimeout(8000)

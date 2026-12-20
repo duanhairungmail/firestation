@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -53,13 +54,40 @@ def _runtime_grants(secrets_by_mode):
     return '\n'.join(grants)
 
 
+def _mysql_tools():
+    """双击启动时资源管理器可能仍持有旧 PATH，先查安装目录再启动临时实例。"""
+    if os.name != 'nt':
+        return 'mysqld', 'mysql'
+
+    directories = []
+    if os.environ.get('MYSQL_BIN'):
+        directories.append(Path(os.environ['MYSQL_BIN']))
+    server = shutil.which('mysqld.exe')
+    if server:
+        directories.append(Path(server).parent)
+
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\MySQL AB\MySQL Server 8.0') as key:
+            location, _ = winreg.QueryValueEx(key, 'Location')
+            directories.append(Path(location) / 'bin')
+    except OSError:
+        pass
+    for folder in directories:
+        server, client = folder / 'mysqld.exe', folder / 'mysql.exe'
+        if folder.is_absolute() and server.is_file() and client.is_file():
+            return server, client
+    raise SystemExit('找不到 MySQL 服务端或客户端。请将 MYSQL_BIN 设为同时包含 mysqld.exe 和 mysql.exe 的 bin 目录。')
+
+
 @contextlib.contextmanager
 def mysql(*, allow_restart=False):
+    server, client = _mysql_tools()
     # 不读取系统 my.ini，不连接本机常驻实例。初始化文件只存在于独立临时目录。
     with tempfile.TemporaryDirectory(dir=TARGET) as directory:
         folder = Path(directory)
         db_port = port()
-        args = ['mysqld', '--no-defaults', '--datadir=' + str(folder / 'data'),
+        args = [server, '--no-defaults', '--datadir=' + str(folder / 'data'),
                 '--mysqlx=OFF', '--bind-address=' + HOST, '--port=' + str(db_port),
                 '--skip-log-bin', '--performance-schema=OFF', '--innodb-buffer-pool-size=32M']
         logfile = TARGET / 'mysql-p01.log'
@@ -72,7 +100,7 @@ def mysql(*, allow_restart=False):
                                   for m in ('sc', 's', 'c')), encoding='utf-8')
 
         def sql(statement, *, check=True, user='p01', password=DB_SECRET):
-            return subprocess.run(['mysql', '--no-defaults', '--protocol=TCP', '-h', HOST, '-P', str(db_port),
+            return subprocess.run([client, '--no-defaults', '--protocol=TCP', '-h', HOST, '-P', str(db_port),
                                    '--connect-timeout=2', '-u' + user, '-BN', '--default-character-set=utf8mb4'],
                                   input=statement, capture_output=True, text=True, encoding='utf-8',
                                   errors='replace', env=dict(os.environ, MYSQL_PWD=password), check=check)

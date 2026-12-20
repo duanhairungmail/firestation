@@ -44,9 +44,12 @@
         </dependency>
     </dependencies>
     <build>
-        <!-- 只打包本地 Vue 浏览器发行版和许可证。模拟站运行时不访问 CDN，
-             也不装入第三阶段桌面前端的模拟数据、路由或控制逻辑。 -->
+        <!-- 站端只构建联网入口。原型核对页继续使用本地 Vue 发行版。 -->
         <resources>
+            <resource>
+                <directory>${project.build.directory}/station-ui</directory>
+                <targetPath>static</targetPath>
+            </resource>
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
@@ -70,6 +73,21 @@
                 <version>3.1.0</version>
                 <executions>
                     <execution>
+                        <id>build-station-ui</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration><target>
+                            <exec executable="node" dir="${project.basedir}/../frontend" failonerror="true">
+                                <arg value="node_modules/vite/bin/vite.js"/>
+                                <arg line="build --mode station --outDir"/>
+                                <arg value="${project.build.directory}/station-ui"/>
+                                <arg value="--emptyOutDir"/>
+                            </exec>
+                            <!-- 仅清理上次 Vite 生成的哈希资源，防止增量构建将旧脚本带入 JAR。 -->
+                            <delete dir="${project.build.outputDirectory}/static/assets"/>
+                        </target></configuration>
+                    </execution>
+                    <execution>
                         <id>check-vue-inputs</id>
                         <phase>validate</phase>
                         <goals><goal>run</goal></goals>
@@ -90,11 +108,11 @@
                         <phase>verify</phase>
                         <goals><goal>run</goal></goals>
                         <configuration><target>
-                            <fail message="Packaged JAR lacks Vue runtime or LICENSE">
-                                <condition><not><resourcecount count="2">
+                            <fail message="Packaged JAR lacks station entry, Vue runtime or LICENSE">
+                                <condition><not><resourcecount count="3">
                                     <restrict>
                                         <zipfileset src="${project.build.directory}/${project.build.finalName}.jar"
-                                            includes="BOOT-INF/classes/static/vue/dist/vue.global.prod.js,BOOT-INF/classes/static/vue/LICENSE"/>
+                                            includes="BOOT-INF/classes/static/index.html,BOOT-INF/classes/static/vue/dist/vue.global.prod.js,BOOT-INF/classes/static/vue/LICENSE"/>
                                         <size when="greater" size="0"/>
                                     </restrict>
                                 </resourcecount></not></condition>

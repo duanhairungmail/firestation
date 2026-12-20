@@ -17,7 +17,7 @@ try {
     await page.click('form button')
     await page.waitForSelector('[data-id="S-A"]')
   }
-  await page.goto(base)
+  await page.goto(base+'/prototype.html')
   await login()
   await page.selectOption('[aria-label=刷新间隔]','30000')
   await page.waitForSelector('#refresh:enabled')

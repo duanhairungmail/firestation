@@ -1,6 +1,6 @@
 # Firestation 站端前端
 
-本目录采用 firestation_kylin_demo 的 Vue 3 桌面版。浏览器根路径和 `/vue.html` 都加载同一套应用。默认打开极早期首页，底部可切换剩余电流。也可以直接访问 `/#current`。
+浏览器根路径和 Electron 默认打开只读监测页，接口位于 `/api/v1`。登录后按站点启用的模块展示极早期和剩余电流，`/#current` 可优先打开电流模块。启动本机临时站见 [前后端联调](../README.md)。独立演示保留在 Vite 的 `/vue.html`。
 
 ## 启动和测试
 
@@ -12,12 +12,17 @@
 | `npm run check` | 检查 Vue 和 TypeScript 类型 |
 | `npm run build` | 类型检查并生成浏览器和桌面入口 |
 | `npm run preview` | 预览最近一次构建 |
-| `npm start` | 使用 Electron 加载本地构建 |
-| `npm run desktop` | 重新构建并启动 Electron |
+| `npm start` | 使用 Electron 加载本机 JAR 首页，默认 18080，可设置 FIRE_HTTP_PORT |
+| `npm run desktop` | 检查并构建前端后启动联网 Electron，站端页面随 Maven 构建更新 |
+| `npm run demo` | Electron 加载本地 dist/vue.html 独立演示 |
 | `npm test` | 构建后用本机 Chrome 测试首页、详情、参数、历史导出和三个角色。可用环境变量 `BROWSER_CHANNEL` 选择其他已安装的浏览器通道 |
 | `npm run test:desktop` | 在临时用户目录启动 Electron，验证已有构建的离线加载、模式切换和第 09 路定位 |
 
-## 使用范围
+## 只读监测
+
+[monitor](src/monitor) 负责同源会话、按模块查询、实时值、历史分页、当前页导出和原帧核对。自动刷新不会延长会话。失效、退出和其他标签页更换会话会清屏。查询失败后保留带时间的旧样本，暂停轮询并提示重试。管理员口令由后端 FIRE_ADMIN_PASSWORD 提供。现场写入和告警业务未接入。
+
+## 独立演示的使用范围
 
 首页直接展示模拟读数，进入后台或请求写入时再登录。内置模拟账号为管理员 `admin`、操作员 `oper` 和审计员 `audit`，演示密码均为 `demo`。请勿输入真实凭据。
 
@@ -27,7 +32,7 @@
 
 切换模块不会写回旧模块。保存时比较加载时的原始快照和本地现值，检测到冲突会保留当前草稿。请先复制需要保留的内容，再刷新并重新编辑。支持 Web Locks 的环境还会串行执行同源标签页的站点读写及日志追加。缺少 Web Locks 时，同时提交仍可能发生竞争。旧版数据和备份按所在存储键判断模块，新记录还会校验模块标记。已被旧版本混写且没有模块标记的数据需要人工核对。
 
-本版未连接现场设备或服务端鉴权。此前前端的 `/api/v1` 客户端、安装范围环境变量和 Vue Router 深层链接已退出当前运行路径。
+演示入口不使用站端会话或现场设备。
 
 ## 审计回归
 
@@ -40,4 +45,4 @@
 - [Detail.vue](src/Detail.vue)、[Parameters.vue](src/Parameters.vue) 和 [Trend.vue](src/Trend.vue) 负责详情、设备参数和 ECharts 趋势。
 - [Admin.vue](src/Admin.vue)、[StationTools.vue](src/StationTools.vue)、[IoPanel.vue](src/IoPanel.vue) 和 [DeviceMedia.vue](src/DeviceMedia.vue) 负责后台配置。
 - [Records.vue](src/Records.vue) 和 [RolePanel.vue](src/RolePanel.vue) 提供查询、统计、导出及角色页面。
-- [electron/main.cjs](electron/main.cjs) 加载 `dist/vue.html`。运行时所需的源码与静态素材都在本项目内。
+- [electron/main.cjs](electron/main.cjs) 默认加载站端，传入 `--demo` 时加载 `dist/vue.html`。
