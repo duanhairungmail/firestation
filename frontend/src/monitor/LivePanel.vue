@@ -25,11 +25,13 @@ function merge(readings:Reading[]){
   }
   points.value=[...samples.values()].sort((a,b)=>a.t-b.t).slice(-20)
 }
-watch([key,minutes],async (_,__,cleanup)=>{
+// 首次打开时可能还未采到任何样本，首批到达后再补查历史。
+const hasSample = computed(()=>block.value.reading.receivedAt!=null)
+watch([key,minutes,hasSample],async (_,__,cleanup)=>{
   points.value=[]
   error.value=''
   const r=block.value.reading
-  if(!r.receivedAt)return
+  if(r.receivedAt==null)return
   merge([r])
   const abort=new AbortController()
   cleanup(()=>abort.abort())

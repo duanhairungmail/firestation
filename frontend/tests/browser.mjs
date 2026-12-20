@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
 // 测试使用独立浏览器上下文，避免修改值班机已有的本地配置和日志。
-const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
+const server = await preview({ mode: 'demo', preview: { host: '127.0.0.1', port: 0 } })
 let browser
 try {
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
@@ -15,7 +15,7 @@ try {
   page.on('response', response => {
     if (response.status() >= 400) errors.push(response.url())
   })
-  const base = server.resolvedUrls.local[0] + 'vue.html'
+  const base = server.resolvedUrls.local[0] + 'demo.html'
   const click = name => page.getByRole('button', { name, exact: true }).click()
   async function login(account) {
     await page.fill('#user', account)

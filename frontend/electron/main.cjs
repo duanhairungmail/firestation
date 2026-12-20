@@ -6,7 +6,7 @@ app.whenReady().then(async()=>{
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   window.webContents.on('will-navigate',event=>event.preventDefault())
   if (process.argv.includes('--demo')) {
-    await window.loadFile(path.join(__dirname,'../dist/vue.html'))
+    await window.loadFile(path.join(__dirname,'../dist-demo/demo.html'))
   } else {
     // 直接使用站端同源页面。连接失败时不能自动切到演示读数。
     const port = Number(process.env.FIRE_HTTP_PORT || 18080)

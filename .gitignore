@@ -13,6 +13,7 @@ node_modules/
 .vite-temp/
 *.tsbuildinfo
 /frontend/dist/
+/frontend/dist-demo/
 /frontend/dist-ssr/
 
 # Electron 桌面打包输出和本地缓存

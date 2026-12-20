@@ -45,7 +45,7 @@
 .online .loop-tile{display:flex;flex-direction:column;gap:.4em;padding:.8em .25em}
 .online .loop-tile small{white-space:normal;overflow-wrap:anywhere}
 .online .reason{display:block;margin-top:.4em;font-size:.78em;overflow-wrap:anywhere}
-.online .pager{color:#9db9d6;font-size:.91em}
+.online .pager{color:#9db9d6;font-size:.91em;flex-wrap:wrap}
 .online .plot{display:grid;place-items:center;min-height:126px}
 .online .plot text{fill:#9fbbd8;font-size:10px}
 .online .detail-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,25vw);gap:var(--gap)}
@@ -61,4 +61,36 @@
   .online .solo .sensor{padding:14px 18px;gap:7px;font-size:1.05em}
   .online .solo .values>div{padding:10px 14px}
   .online .solo .loop-tile{padding:.65em .2em}
+}
+
+.online .pending,.online .sections small{color:#ffc875;font-size:.82em}
+.online nav button{padding-inline:.6vw}
+.online nav .pending{font-size:.72em}
+.online .bar button:disabled{background:#142b43;color:#9eb4cd;opacity:.8;cursor:not-allowed}
+.online .ledger{overflow:auto}
+.online .management{width:min(1000px,95vw);overflow:hidden}
+.online .management>.bar{padding:14px 20px;border-bottom:1px solid var(--line)}
+.management-body{display:grid;grid-template-columns:220px minmax(0,1fr);height:min(630px,74vh)}
+.management-body .sections{background:#0b1b30;overflow:auto;padding:8px}
+.management-body .sections button{display:flex;width:100%;justify-content:space-between;border-radius:6px;padding:.65em .7em;color:#c6daed}
+.management-body .sections button:hover{background:#112e48}
+.management-body .sections [aria-current]{background:#15457a;color:#8ce3ff}
+.management-content{padding:20px;overflow:auto}
+.management-content dl,.pending-fields{display:grid;gap:16px;grid-template-columns:auto 1fr}
+.management-content dd{margin:0;overflow-wrap:anywhere}
+.management-content dt,.pending-fields label{color:#acc6e2}
+.management-content .bar{gap:8px}
+.management-content .pending-fields{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:10px}
+.management-content .pending-fields input{display:block;padding:10px 12px;border:1px solid #294460;background:#0b1d32;border-radius:6px;margin-top:6px}
+@media(max-width:1220px){
+  .online nav button{font-size:.95em;gap:.3em;padding-inline:.4vw}
+  .online nav button svg{display:none}
+}
+@media(max-width:760px){
+  .online .management>.bar{padding:10px}
+  .management-body{grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr);height:66vh}
+  .management-body .sections{display:flex}
+  .management-body .sections button{width:auto}
+  .management-content{padding:12px}
+  .online nav button{height:36px}
 }

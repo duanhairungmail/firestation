@@ -12,7 +12,7 @@ try {
   const page = await app.firstWindow({ timeout: 10000 })
   page.setDefaultTimeout(8000)
   await page.waitForSelector('.sensor')
-  assert.equal(page.url(), pathToFileURL(join(process.cwd(), 'dist/vue.html')).href)
+  assert.equal(page.url(), pathToFileURL(join(process.cwd(), 'dist-demo/demo.html')).href)
   assert.equal(await page.locator('.sensor').count(), 8)
   await page.click('#switch-mode')
   await page.waitForSelector('.circuit')

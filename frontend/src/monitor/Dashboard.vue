@@ -5,6 +5,7 @@ import Brand from '../Brand.vue'
 import Substation from '../Substation.vue'
 import LivePanel from './LivePanel.vue'
 import Records from './Records.vue'
+import Management, { type Section } from './Management.vue'
 
 const props = defineProps<{initial: Station}>()
 const emit = defineEmits<{ logout: [], changed: [] }>()
@@ -21,6 +22,7 @@ const loop = ref(1)
 const devices = ref<Latest[]>([])
 const detail = computed(() => selected.value ? devices.value[0] : undefined)
 const list = ref(false)
+const section = ref<Section>()
 const focusId = ref('')
 const pageSize = ref(8)
 const status = ref('')
@@ -176,6 +178,7 @@ function historyForFocus(){
   records.value=active.value
 }
 function home(table=false) {
+  section.value=undefined
   list.value=table
   if (selected.value) {
     records.value=undefined
@@ -198,9 +201,11 @@ refresh()
   <Brand/>
   <nav>
     <button :class="{on:!selected&&!list}" @click="home()"><ico n="grid"/>实时监测</button>
+    <button id="alarm-nav" aria-label="告警中心" @click="section='alarms'"><ico n="bell"/>告警中心<small class="pending">暂未开放</small></button>
     <button :class="{on:!!selected&&!records}" :disabled="!focus" @click="focus&&openDevice(focus.deviceId,loop);records=undefined"><ico n="server"/>设备详情</button>
     <button :class="{on:records&&records!=='frames'}" :disabled="!active||!!records" @click="historyForFocus"><ico n="chart"/>历史报表</button>
-    <button :class="{on:!selected&&list}" @click="home(true)"><ico n="settings"/>设备台账</button>
+    <button :class="{on:!selected&&list}" @click="home(true)"><ico n="server"/>设备台账</button>
+    <button id="admin-nav" @click="section='site'"><ico n="settings"/>系统管理</button>
   </nav>
   <div class="headright"><span class="demo">{{station.simulation?'模拟站':'站端'}} · 只读</span>
     <time>{{time(station.serverTime).slice(11,19)}}</time>
@@ -218,7 +223,7 @@ refresh()
     </div>
     <div class="stat" v-for="[icon,color,title,n,unit] in stats" :key="title">
       <span class="badge" :class="color"><ico :n="icon"/></span>
-      <div><small>{{title}}</small><b :class="color">{{n}}</b> <small>{{unit}}</small></div>
+      <div><small>{{title}}</small><b :class="color">{{!devices.length && (busy || error) ? '—' : n}}</b> <small>{{unit}}</small></div>
     </div>
   </section>
   <div v-if="station.storageState==='PAUSED'" class="warning">存储暂停 {{station.pausedBuses.join('、')}}</div>
@@ -245,6 +250,11 @@ refresh()
         <button v-else @click="home(list)">返回首页</button>
         <strong>{{detail?.name}} · {{selected}}</strong>
         <span v-if="detail">{{detail.busId}} / 从站 {{detail.slaveAddr}}</span>
+        <template v-if="records && records!=='frames'">
+          <span class="spacer"></span>
+          <button @click="section='stats'">设备统计</button>
+          <button @click="section='alarmStats'">设备告警统计 <small class="pending">暂未开放</small></button>
+        </template>
         <template v-if="detail&&!records">
           <button v-for="no in loops(detail)" :key="no" :class="{active:loop===no}" @click="loop=no">{{no}} 路</button>
           <span v-if="current">{{detail.loopLocations[loop] || '位置未配置'}}</span>
@@ -256,6 +266,12 @@ refresh()
       <template v-else-if="detail">
         <div class="detail-layout">
           <div class="detail-data">
+            <div class="bar controls">
+              <button @click="section='parameters'">设备参数</button>
+              <button v-if="current" disabled>回路设置</button>
+              <template v-else><button disabled>消音</button><button disabled>复位</button><button disabled>自检</button></template>
+              <button disabled>告警确认</button><small class="pending">设备参数与控制暂未开放</small>
+            </div>
             <section class="panel" v-for="b in detail.blocks" :key="b.block" :data-block="b.block">
               <div class="bar">
                 <h3>{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
@@ -291,6 +307,7 @@ refresh()
       </template>
       <div v-else-if="!shown.length" class="box empty">本页无匹配时效的设备　<button class="link" @click="status=''">清除筛选</button></div>
       <div v-else-if="list" class="box ledger">
+        <div class="bar"><h2>设备台账</h2><small class="pending">编辑暂未开放</small></div>
         <table><thead><tr><th>设备名称</th><th>编号</th><th>总线 / 从站</th><th>采集时效</th><th>操作</th></tr></thead>
           <tbody><tr v-for="d in shown" :key="d.deviceId" :class="{picked:d===focus}" @click="selectCard(d)">
             <td>{{d.name}}</td><td>{{d.deviceId}}</td><td>{{d.busId}} / {{d.slaveAddr}}</td>
@@ -329,7 +346,10 @@ refresh()
         </article>
       </div>
       <div v-if="!selected" class="row pager">
-        <small>本页 {{shown.length}} / {{devices.length}} 台</small><span class="fill"></span>
+        <small>{{!devices.length && (busy || error) ? '本页 —' : '本页 '+shown.length+' / '+devices.length+' 台'}}</small>
+        <button id="device-nav" @click="section='devices'">设备管理</button>
+        <button @click="section='map'"><ico n="pin"/>平面图 <small class="pending">暂未开放</small></button>
+        <span class="fill"></span>
         <button :disabled="cursors.length===1" @click="cursors.pop();reload()">上一页</button>
         <span>第 {{cursors.length}} 页</span>
         <button :disabled="!next" @click="next&&cursors.push(next);reload()">下一页</button>
@@ -350,7 +370,8 @@ refresh()
     </aside>
   </div>
   <footer class="wrap">
-    <span>{{current?'总泄漏电流显示原始字，倍率、单位及状态位待核。':'告警、故障和电源状态尚未采集。'}}时效按区块独立判定。</span>
+    <span>{{current?'总泄漏电流显示原始字，倍率、单位及状态位待核。':'告警与故障判定暂未开放。'}}时效按区块独立判定。</span>
+    <button v-if="!current" class="link" @click="section='power'">电源管理 <small class="pending">暂未开放</small></button>
     <span>站点快照 {{time(station.serverTime).slice(0,19)}} (UTC+8)</span>
     <div class="row" v-if="!records">
       <select aria-label="刷新间隔" v-model.number="interval"><option v-for="n in [1,2,5,10,30]" :key="n" :value="n">{{n}} 秒</option></select>
@@ -358,5 +379,7 @@ refresh()
     </div>
   </footer>
 </main>
+<Management v-if="section" :initial="section" :station="station" :module="module" :device="focus" :loop="loop"
+  :error="error" @close="section=undefined" @ledger="home(true)"/>
 </div>
 </template>

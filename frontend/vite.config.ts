@@ -7,11 +7,13 @@ export default defineConfig(({ mode }) => ({
   plugins: [vue()],
   server: { proxy },
   preview: { proxy },
-  publicDir: mode === 'station' ? false : 'public',
+  publicDir: mode === 'demo' ? 'public' : false,
   base: './',
   build: {
+    // 模拟账号和本地采样代码只进入独立演示产物，避免随站端发布。
+    outDir: mode === 'demo' ? 'dist-demo' : 'dist',
     rollupOptions: {
-      input: mode === 'station' ? ['index.html'] : ['index.html', 'vue.html'],
+      input: mode === 'demo' ? ['demo.html'] : ['index.html', 'vue.html'],
       output: {
         manualChunks(id) {
           if (id.includes('/echarts/')) return 'charts'

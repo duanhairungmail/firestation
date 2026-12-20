@@ -3,13 +3,15 @@ export interface Station {
   stationId: string
   name: string
   runId: string
+  timeZone: string
   simulation: boolean
   serverTime: number
   modules: Module[]
   brokerState: string
   storageState: string
   pausedBuses: string[]
-  plans: { deviceId: string, block: string, loops: number[] }[]
+  plans: { busId: string, deviceId: string, module: Module, slave: number, block: string, profile: string, loops: number[] }[]
+  lines: Record<string, { task: string, storage: string, progressAt: number }>
 }
 export interface Point {
   metric: string

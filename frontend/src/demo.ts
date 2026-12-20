@@ -1,3 +1,4 @@
+// 仅供显式启动的离线演示，站端入口不加载模拟站点和本地账号。
 import {createApp} from 'vue'
 import {createPinia} from 'pinia'
 import 'element-plus/dist/index.css'

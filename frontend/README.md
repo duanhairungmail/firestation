@@ -1,6 +1,6 @@
 # Firestation 站端前端
 
-浏览器根路径和 Electron 默认打开只读监测页，接口位于 `/api/v1`。登录后按站点启用的模块展示极早期和剩余电流，`/#current` 可优先打开电流模块。启动本机临时站见 [前后端联调](../README.md)。独立演示保留在 Vite 的 `/vue.html`。
+浏览器根路径、原来的 `/vue.html` 和 Electron 默认打开只读监测页，接口位于 `/api/v1`。登录后按站点启用的模块展示极早期和剩余电流，`/#current` 可优先打开电流模块。启动本机临时站见 [前后端联调](../README.md)。离线演示移至 Vite 开发服务的 `/demo.html`，通过 `npm run demo` 可单独构建并打开桌面演示。
 
 ## 界面基准
 
@@ -17,17 +17,20 @@
 | --- | --- |
 | `npm run dev` | 启动本机 Vite 开发服务 |
 | `npm run check` | 检查 Vue 和 TypeScript 类型 |
-| `npm run build` | 类型检查并生成浏览器和桌面入口 |
+| `npm run build` | 类型检查并生成站端页面到 dist，不含独立演示 |
 | `npm run preview` | 预览最近一次构建 |
 | `npm start` | 使用 Electron 加载本机 JAR 首页，默认 18080，可设置 FIRE_HTTP_PORT |
 | `npm run desktop` | 检查并构建前端后启动联网 Electron，站端页面随 Maven 构建更新 |
-| `npm run demo` | Electron 加载本地 dist/vue.html 独立演示 |
+| `npm run build:demo` | 仅构建独立演示到 dist-demo |
+| `npm run demo` | 构建后由 Electron 加载本地 dist-demo/demo.html 独立演示 |
 | `npm test` | 构建后用本机 Chrome 测试首页、详情、参数、历史导出和三个角色。可用环境变量 `BROWSER_CHANNEL` 选择其他已安装的浏览器通道 |
-| `npm run test:desktop` | 在临时用户目录启动 Electron，验证已有构建的离线加载、模式切换和第 09 路定位 |
+| `npm run test:desktop` | 构建演示后在临时用户目录启动 Electron，验证离线加载、模式切换和第 09 路定位 |
 
 ## 只读监测
 
 [monitor](src/monitor) 负责同源会话、按模块查询、实时值、历史分页、当前页导出和原帧核对。自动刷新不会延长会话。失效、退出和其他标签页更换会话会清屏。查询失败后保留带时间的旧样本，暂停轮询并提示重试。管理员口令由后端 FIRE_ADMIN_PASSWORD 提供。现场写入和告警业务未接入。
+
+[系统管理](src/monitor/Management.vue) 使用 `GET /api/v1/station` 的站点信息、总线状态和采集计划。设备统计按模块和设备编号去重，首页仍只汇总本页快照。网关页展示总线状态，未提供接口的网关配置不可操作。告警记录与统计、设备参数、控制、平面图、位置、电源、IO、日志和系统设置保留只读预览，统一标注「暂未开放」。采集动态只表示通信与采集状态。
 
 ## 独立演示的使用范围
 
@@ -43,13 +46,14 @@
 
 ## 审计回归
 
-`npm run test:browser` 在已有构建上运行浏览器冒烟测试和 [审计回归](tests/audit.mjs)。回归测试使用独立上下文，覆盖跨页冲突、单次存储故障、登录与权限、跨页签校验、还原与删除、历史曲线和 CSV 内容。桌面测试使用独立的临时用户目录。
+`npm run test:browser` 构建独立演示并运行浏览器冒烟测试和 [审计回归](tests/audit.mjs)。回归测试使用独立上下文，覆盖跨页冲突、单次存储故障、登录与权限、跨页签校验、还原与删除、历史曲线和 CSV 内容。桌面测试使用独立的临时用户目录。站端入口与 API 联调在根目录运行 `启动联调.cmd --test`。
 
 ## 代码入口
 
-- [main.ts](src/main.ts) 注册 Vue 3 和 Pinia，载入 Element Plus 样式、详情、报表、后台样式及共享主题。组件直接从 Element Plus 导入。
+- 联网入口 [monitor/main.ts](src/monitor/main.ts) 使用 [api.ts](src/monitor/api.ts) 和 [Monitor.vue](src/monitor/Monitor.vue) 管理站端会话。
+- 独立演示 [demo.ts](src/demo.ts) 注册 Vue 3 和 Pinia，载入 Element Plus 样式、详情、报表、后台样式及共享主题。
 - [App.vue](src/App.vue) 与 [store.ts](src/store.ts) 负责首页、页面切换、登录和角色分流。[station.ts](src/station.ts) 定义数据模型与模拟数据源。
 - [Detail.vue](src/Detail.vue)、[Parameters.vue](src/Parameters.vue) 和 [Trend.vue](src/Trend.vue) 负责详情、设备参数和 ECharts 趋势。
 - [Admin.vue](src/Admin.vue)、[StationTools.vue](src/StationTools.vue)、[IoPanel.vue](src/IoPanel.vue) 和 [DeviceMedia.vue](src/DeviceMedia.vue) 负责后台配置。
 - [Records.vue](src/Records.vue) 和 [RolePanel.vue](src/RolePanel.vue) 提供查询、统计、导出及角色页面。
-- [electron/main.cjs](electron/main.cjs) 默认加载站端，传入 `--demo` 时加载 `dist/vue.html`。
+- [electron/main.cjs](electron/main.cjs) 默认加载站端，传入 `--demo` 时加载 `dist-demo/demo.html`。
