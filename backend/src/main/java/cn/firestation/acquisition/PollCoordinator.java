@@ -156,7 +156,23 @@ public final class PollCoordinator {
                     state.storage(), state.gapStartedAt(), state.recoveredAt());
         }
 
-        private boolean paused() { return "PAUSED".equals(state.storage()); }
+        // TRIAL 仍有未关闭的存储缺口，但允许发送新请求验证采样事务。
+        private boolean pollingPausedForStorage() { return "PAUSED".equals(state.storage()); }
+
+        private void probeStorage() {
+            writer.verify();
+            if (uncertain != null) {
+                var result = writer.reconcile(uncertain);
+                log.info("恢复核对 bus={} requestId={} committed={}", bus.id(), uncertain.requestId(), result != null);
+                uncertain = null;
+            }
+            if (pendingGap != null) {
+                closeGap();
+                return;
+            }
+            state = new LineState("RUNNING", System.currentTimeMillis(), null, false,
+                    "TRIAL", state.gapStartedAt(), null);
+        }
 
         private void revoke() {
             // 仅撤销会话归属，保留原样本的单调计时和最近裁决。
@@ -181,21 +197,13 @@ public final class PollCoordinator {
             String exit = null;
             try {
                 while (!executor.isShutdown()) {
-                    if (paused()) {
+                    if (pollingPausedForStorage()) {
                         // 只探测数据库，不重放上次失败的帧。重新轮询时会生成新请求号。
                         SECONDS.sleep(2);
                         if (executor.isShutdown()) break;
                         progress("PROBING");
                         try {
-                            writer.verify();
-                            if (uncertain != null) {
-                                var result = writer.reconcile(uncertain);
-                                log.info("恢复核对 bus={} requestId={} committed={}", bus.id(), uncertain.requestId(), result != null);
-                                uncertain = null;
-                            }
-                            if (pendingGap != null) closeGap();
-                            else state = new LineState("RUNNING", System.currentTimeMillis(), null, false,
-                                    "TRIAL", state.gapStartedAt(), null);
+                            probeStorage();
                             due = System.nanoTime();
                         } catch (RuntimeException unavailable) {
                             storageWarning(unavailable);
@@ -250,7 +258,7 @@ public final class PollCoordinator {
 
         /** 长间隔分段等待，使断线和退出不会卡在一个完整轮询周期里。 */
         private boolean waitUntil(Session session, long end) throws InterruptedException {
-            while (!executor.isShutdown() && mqtt.current() == session && !paused()) {
+            while (!executor.isShutdown() && mqtt.current() == session && !pollingPausedForStorage()) {
                 long remaining = end - System.nanoTime();
                 if (remaining <= 0) return true;
                 NANOSECONDS.sleep(Math.min(remaining, MILLISECONDS.toNanos(100)));
@@ -273,7 +281,7 @@ public final class PollCoordinator {
                 if (!waitUntil(session, System.nanoTime() + delay)) break;
                 progress("RUNNING");
                 if (!poll(session, plan, snapshot, due)) skipSlave = plan.device().slave();
-                if (paused()) break;
+                if (pollingPausedForStorage()) break;
             }
             if (blocked) progress("BLOCKED");
             // 末块也留出观察窗口，及时归档无在途时的重复包；接收器本身不访问数据库。
@@ -302,7 +310,7 @@ public final class PollCoordinator {
         }
 
         private void pause(String requestId, Sample sample, RuntimeException error) {
-            if (paused()) return;
+            if (pollingPausedForStorage()) return;
             long now = System.currentTimeMillis();
             if (state.gapStartedAt() == null) failedRequest = requestId;
             state = new LineState("PROBING", now, null, false, "PAUSED",
@@ -413,6 +421,22 @@ public final class PollCoordinator {
             }
         }
 
+        /** 只在新事务返回后关闭缺口。事件失败时保留 pendingGap，已提交的样本无需再核对。 */
+        private boolean closeGapAfterCommit(ReadPlan plan, Sample sample) {
+            if (state.gapStartedAt() == null) return true;
+            long recovered = System.currentTimeMillis();
+            pendingGap = new SampleWriter.Event(UUID.randomUUID().toString(), runId, bus.id(),
+                    failedRequest, "STORAGE_GAP", state.gapStartedAt(), recovered, 1);
+            try {
+                closeGap();
+                return true;
+            } catch (RuntimeException eventFailure) {
+                failed(plan, sample.sentAt(), "STORAGE_FAILURE");
+                pause(sample.requestId(), null, eventFailure);
+                return false;
+            }
+        }
+
         private String commit(Session session, ReadPlan plan, DecodedFrame frame) {
             var sample = frame.sample();
             try {
@@ -420,19 +444,7 @@ public final class PollCoordinator {
                 // 与 BUS_END 的接收至释放耗时分开，避免将排队和日志开销算进提交。
                 long beforeCommit = System.nanoTime();
                 var receipt = writer.commit(frame);
-                if (state.gapStartedAt() != null) {
-                    // 只有新的采样事务完整返回后才关闭缺口，核对旧请求不算恢复。
-                    long recovered = System.currentTimeMillis();
-                    pendingGap = new SampleWriter.Event(UUID.randomUUID().toString(), runId, bus.id(),
-                            failedRequest, "STORAGE_GAP", state.gapStartedAt(), recovered, 1);
-                    try {
-                        closeGap();
-                    } catch (RuntimeException eventFailure) {
-                        failed(plan, sample.sentAt(), "STORAGE_FAILURE");
-                        pause(sample.requestId(), null, eventFailure);
-                        return "STORAGE_FAILURE";
-                    }
-                }
+                if (!closeGapAfterCommit(plan, sample)) return "STORAGE_FAILURE";
                 log.debug("BUS_COMMIT request={} duration={}", sample.requestId(), System.nanoTime() - beforeCommit);
                 // 即使提交途中重连也要保留事务结果。status 按会话对象核对，不会给新会话续期。
                 if (receipt.latest()) {

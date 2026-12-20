@@ -55,6 +55,24 @@ class BackendAuditTest {
         assertEquals("PAUSED", service.view(plan, null, paused, 500, null).line().storage());
     }
 
+    @Test void expiredSequenceDoesNotMaskNewerSampleAfterClockRollback() {
+        var service = new MonitorQueryService(catalog, null, null);
+        var plan = catalog.plans().getFirst();
+        var offline = new PollCoordinator.Status(false, Set.of(), Map.of(), Map.of(), Map.of("L1",
+                new PollCoordinator.LineState("OFFLINE", 0, null, false, "NOT_PAUSED", null, null)));
+        var firstId = UUID.randomUUID().toString();
+        var nextId = UUID.randomUUID().toString();
+        var first = new Sample(firstId, firstId, firstId, "L1", "S-L1", 1, "smoke", "SMOKE-V15-R1",
+                "S01", 1, 4, 1, 1, 990, 1000, new byte[0]);
+        var next = new Sample(nextId, nextId, firstId, "L1", "S-L1", 1, "smoke", "SMOKE-V15-R1",
+                "S01", 2, 4, 1, 1, 490, 500, new byte[0]);
+        assertEquals("STALE", service.view(plan, first, offline, 16000, null).freshness());
+        var block = service.view(plan, next, offline, 600, null);
+        assertEquals(100L, block.ageMs());
+        assertEquals("LAST_KNOWN", block.freshness());
+        assertEquals("OFFLINE", block.reason());
+    }
+
     @Test void concurrentFailuresAndCooldown() {
         var clock = new AtomicLong();
         var throttle = new LoginThrottle(clock::get);

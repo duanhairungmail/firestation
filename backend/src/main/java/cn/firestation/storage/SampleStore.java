@@ -251,42 +251,53 @@ public final class SampleStore implements SampleWriter {
         }
     }
 
-    @Override public Page history(Filter f, Cursor cursor, int limit) {
-        return history(f, cursor, limit, false);
+    private enum HistoryMode { RAW_PROJECTION, COMPLETE_BATCH }
+
+    @Override public Page history(Filter requestedFilter, Cursor cursor, int limit) {
+        return history(requestedFilter, cursor, limit, HistoryMode.RAW_PROJECTION);
     }
 
-    @Override public Page completeHistory(Filter f, Cursor cursor, int limit) {
-        return history(f, cursor, limit, true);
+    @Override public Page completeHistory(Filter requestedFilter, Cursor cursor, int limit) {
+        return history(requestedFilter, cursor, limit, HistoryMode.COMPLETE_BATCH);
     }
 
-    private Page history(Filter f, Cursor cursor, int limit, boolean complete) {
+    private void validateHistory(Filter f, Cursor cursor, int limit) {
         var definitions = points.require(f.deviceId(), f.block());
         if (limit < 1 || limit > 100 || f.from() >= f.to() || (cursor != null && !cursor.filter().equals(f))
                 || (f.loopNo() != null && (!"C72".equals(f.block()) || f.loopNo() < 1 || f.loopNo() > 6))
                 || (f.metric() != null && definitions.stream().noneMatch(p -> p.metric().equals(f.metric())))) {
             throw new IllegalArgumentException("历史范围、回路、指标或分页条件错误");
         }
+    }
+
+    private Page history(Filter requestedFilter, Cursor cursor, int limit, HistoryMode mode) {
+        validateHistory(requestedFilter, cursor, limit);
+        String deviceId = requestedFilter.deviceId();
+        String block = requestedFilter.block();
+        // 工程量查询先取整批，避免丢失明细的批次被 SQL 排除。游标始终绑定原条件。
+        boolean complete = mode == HistoryMode.COMPLETE_BATCH;
+        Filter pageFilter = complete
+                ? new Filter(deviceId, block, requestedFilter.from(), requestedFilter.to(), null, null)
+                : requestedFilter;
+        Filter detailFilter = complete ? null : requestedFilter;
         try (var session = snapshot()) {
             var mapper = session.getMapper(SampleMapper.class);
-            long ceiling = cursor == null ? mapper.maximum(f.deviceId(), f.block()) : cursor.ceiling();
-            // 固定点表的工程量查询先取批次。按明细筛选会把损坏批次误当成空窗。
-            var selection = complete ? new Filter(f.deviceId(), f.block(), f.from(), f.to(), null, null) : f;
-            List<Sample> rows = mapper.page(selection, cursor, ceiling, limit+1);
+            long ceiling = cursor == null ? mapper.maximum(deviceId, block) : cursor.ceiling();
+            List<Sample> rows = mapper.page(pageFilter, cursor, ceiling, limit + 1);
             Cursor next = null;
             if (rows.size() > limit) {
                 rows = rows.subList(0, limit);
                 Sample end = rows.getLast();
-                next = new Cursor(f, ceiling, end.receivedAt(), end.blockSeq(), end.sampleId());
+                next = new Cursor(requestedFilter, ceiling, end.receivedAt(), end.blockSeq(), end.sampleId());
             }
-            // 两种读法使用完全相同的页键。阶段 02 的原始明细查询可直接投影，
-            // 工程量接口必须先交给版本换算器核对整帧，即便只展示一个测点。
-            var settings = complete && "C72".equals(f.block()) ? settings(mapper.settings(f.deviceId())) : Map.<Integer, Boolean>of();
-            return new Page(load(mapper, rows, complete ? null : f), next, settings);
+            Map<Integer, Boolean> settings = complete && "C72".equals(block)
+                    ? settings(mapper.settings(deviceId)) : Map.of();
+            return new Page(load(mapper, rows, detailFilter), next, settings);
         }
     }
 
     /** 只对当前页批量取明细，按批次原顺序装配。温度幅值必须带同批符号，不能另查最新符号。 */
-    private List<Batch> load(SampleMapper mapper, List<Sample> rows, Filter f) {
+    private List<Batch> load(SampleMapper mapper, List<Sample> rows, Filter detailFilter) {
         if (rows.isEmpty()) return List.of();
         var groups = mapper.details(rows).stream().collect(Collectors.groupingBy(Value::sampleId));
         return rows.stream().map(s -> {
@@ -294,10 +305,15 @@ public final class SampleStore implements SampleWriter {
             if (values.size() != points.require(s.deviceId(), s.block()).size()) {
                 throw new IncompleteBatch(s.sampleId());
             }
-            return new Batch(s, values.stream().filter(v -> f == null ||
-                    ((f.loopNo() == null || f.loopNo() == v.scopeNo()) &&
-                     (f.metric() == null || f.metric().equals(v.metricKey()) ||
-                      ("temperature".equals(f.metric()) && "tempsign".equals(v.metricKey()))))).toList());
+            return new Batch(s, values.stream().filter(v -> matchesDetail(detailFilter, v)).toList());
         }).toList();
+    }
+
+    private static boolean matchesDetail(Filter filter, Value value) {
+        if (filter == null) return true;
+        if (filter.loopNo() != null && filter.loopNo() != value.scopeNo()) return false;
+        String metric = filter.metric();
+        if (metric == null || metric.equals(value.metricKey())) return true;
+        return "temperature".equals(metric) && "tempsign".equals(value.metricKey());
     }
 }

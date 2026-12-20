@@ -18,6 +18,15 @@ const monitor = (() => {
     if (document.hidden) invalidate()
   })
 
+  // 新登录替换会话期限。普通响应只能缩短期限，网络耗时从请求发起时计入。
+  function scheduleSessionExpiry(response, start, login) {
+    const expires = start + Number(response.headers.get('X-Session-Remaining-Ms'))
+    if (login) channel.postMessage('relogin')
+    deadline = login ? expires : Math.min(deadline, expires)
+    clearTimeout(sessionTimer)
+    sessionTimer = setTimeout(clearViews, Math.max(0, deadline - performance.now()))
+  }
+
   async function request(path, signal, method = 'GET', body) {
     const login = method === 'POST'
     if (method === 'DELETE') {
@@ -40,11 +49,7 @@ const monitor = (() => {
       throw Object.assign(new Error(data.message || '查询失败'), { status: response.status })
     }
     if (method === 'DELETE') return
-    const expires = start + Number(response.headers.get('X-Session-Remaining-Ms'))
-    if (login) channel.postMessage('relogin')
-    deadline = login ? expires : Math.min(deadline, expires)
-    clearTimeout(sessionTimer)
-    sessionTimer = setTimeout(clearViews, Math.max(0, deadline - performance.now()))
+    scheduleSessionExpiry(response, start, login)
     const data = response.status === 204 ? undefined : await response.json()
     if (version !== epoch) throw unauthorized()
     if (!(performance.now() < deadline)) {

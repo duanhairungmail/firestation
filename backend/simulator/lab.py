@@ -35,6 +35,24 @@ def wait_for(check, timeout=20):
     raise TimeoutError(check)
 
 
+def _runtime_grants(secrets_by_mode):
+    """按表生成运行账号授权，避免库名下划线被当作通配符。"""
+    config_tables = ('station', 'device', 'bus', 'gateway', 'device_loop', 'point_definition')
+    runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event')
+    grants = []
+    for mode, secret in secrets_by_mode.items():
+        user = f"'station_{mode}'@'localhost'"
+        grants.append(f"CREATE USER {user} IDENTIFIED BY '{secret}';")
+        for table in config_tables + runtime_tables:
+            rights = 'SELECT'
+            if table in runtime_tables:
+                rights += ', INSERT'
+            if table == 'latest_block':
+                rights += ', UPDATE (block_seq, sample_id)'
+            grants.append(f"GRANT {rights} ON firestation_sim_{mode}.{table} TO {user};")
+    return '\n'.join(grants)
+
+
 @contextlib.contextmanager
 def mysql(*, allow_restart=False):
     # 不读取系统 my.ini，不连接本机常驻实例。初始化文件只存在于独立临时目录。
@@ -74,21 +92,8 @@ def mysql(*, allow_restart=False):
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)
                     if result.returncode:
                         raise RuntimeError(result.stderr)
-                # 运行账号不能建表、停库或跨站点写入。按表授权，避免库名下划线作为通配符。
-                grants = []
-                for mode, secret in APP_SECRETS.items():
-                    user = f"'station_{mode}'@'localhost'"
-                    grants.append(f"CREATE USER {user} IDENTIFIED BY '{secret}';")
-                    for table in ('station', 'device', 'bus', 'gateway', 'device_loop', 'point_definition',
-                                  'sample_batch', 'sample_value', 'latest_block', 'acquisition_event'):
-                        rights = 'SELECT'
-                        if table in ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event'):
-                            rights += ', INSERT'
-                        if table == 'latest_block':
-                            rights += ', UPDATE (block_seq, sample_id)'
-                        grants.append(f"GRANT {rights} ON firestation_sim_{mode}.{table} TO {user};")
                 # 使用初始化阶段预建的夹具授权账号执行，运行进程不会继承管理权限。
-                sql('\n'.join(grants), user='root', password=root_secret)
+                sql(_runtime_grants(APP_SECRETS), user='root', password=root_secret)
                 for mode, secret in APP_SECRETS.items():
                     rights = sql('SHOW GRANTS;', user='station_' + mode, password=secret).stdout
                     assert all((' ON *.* ' in line and line.startswith('GRANT USAGE ')) or

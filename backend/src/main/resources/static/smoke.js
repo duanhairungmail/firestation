@@ -19,16 +19,22 @@ async function api(path, method = 'GET', body) {
   return monitor.request(path, AbortSignal.timeout(10000), method, body)
 }
 
+function statusLabel({ freshness, reason }) {
+  const label = states[freshness]
+  if (reason === 'CLOCK_ANOMALY') return label + ' · 时钟异常'
+  if (freshness === 'LAST_KNOWN') return label + ' · ' + reason
+  return label
+}
+
 function render(latest, history, block, start) {
   $('#cards').replaceChildren()
   const badges = new Map()
   for (const b of latest.blocks) {
-    const {reading:r, freshness, reason} = b
+    const {reading:r, freshness} = b
     const card = append($('#cards'), 'article', '')
     const row = append(card, 'div', '', 'row')
     append(row, 'h2', r.block + (r.block === 'S01' ? '　烟雾' : '　环境与供电'))
-    const cause = reason === 'CLOCK_ANOMALY' ? ' · 时钟异常' : freshness === 'LAST_KNOWN' ? ' · ' + reason : ''
-    badges.set(b, append(row, 'strong', states[freshness] + cause + monitor.warning(b), freshness))
+    badges.set(b, append(row, 'strong', statusLabel(b) + monitor.warning(b), freshness))
     const values = append(card, 'div', '', 'points')
     for (const p of r.points) {
       const container = append(values, 'div', '')

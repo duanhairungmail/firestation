@@ -145,34 +145,43 @@ public final class MonitorQueryService {
         var line = status.lines().get(plan.busId());
         String state = "UNKNOWN", reason = "NO_SAMPLE";
         if (sample != null) {
-            boolean same = proof != null && id.equals(proof.sampleId());
-            if (same) age = proof.ageMs();
-            else if (now >= received) {
-                long wallAge = now - received;
-                if (wallAge >= catalog.config().expiryMs()) {
-                    expiredSequences.merge(plan, sample.blockSeq(), Math::max);
-                    age = wallAge;
-                } else if (sample.blockSeq() > expiredSequences.getOrDefault(plan, 0L)) {
-                    age = wallAge;
-                }
-            }
+            var matchingProof = proof != null && id.equals(proof.sampleId()) ? proof : null;
+            if (matchingProof != null) age = matchingProof.ageMs();
+            else age = resolveWallAgeMs(plan, sample, now);
             if (age == null) {
                 reason = "CLOCK_ANOMALY";
             } else if (age >= catalog.config().expiryMs()) {
                 state = "STALE";
                 reason = "EXPIRED";
             } else {
-                if ("FAILED".equals(line.task())) reason = "WORKER_FAILED";
-                else if (status.pausedBuses().contains(plan.busId())) reason = "STORAGE_PAUSED";
-                else if (!status.connected()) reason = "OFFLINE";
-                else if (!same || !id.equals(status.fresh().get(plan))) reason = "UNCONFIRMED";
-                else reason = proof.failure();
+                reason = lastKnownReason(plan, status, matchingProof);
                 state = reason == null ? "FRESH" : "LAST_KNOWN";
             }
         }
         return new BlockView(plan.block().name(), id, received, sample == null ? plan.device().profile() : sample.profile(),
                 broker(status), proof == null ? null : proof.lastAttemptAt(), proof == null ? null : proof.lastResult(),
                 received, state, age, reason, reading, "FRESH".equals(state) ? catalog.config().expiryMs() - age : 0, line);
+    }
+
+    /** 墙钟回拨后，已过期序号不能重新获得较小的年龄。 */
+    private Long resolveWallAgeMs(ReadPlan plan, Sample sample, long now) {
+        if (now < sample.receivedAt()) return null;
+        long age = now - sample.receivedAt();
+        if (age >= catalog.config().expiryMs()) {
+            expiredSequences.merge(plan, sample.blockSeq(), Math::max);
+            return age;
+        }
+        if (sample.blockSeq() <= expiredSequences.getOrDefault(plan, 0L)) return null;
+        return age;
+    }
+
+    private static String lastKnownReason(ReadPlan plan, PollCoordinator.Status status,
+                                          PollCoordinator.Observation matchingProof) {
+        if ("FAILED".equals(status.lines().get(plan.busId()).task())) return "WORKER_FAILED";
+        if (status.pausedBuses().contains(plan.busId())) return "STORAGE_PAUSED";
+        if (!status.connected()) return "OFFLINE";
+        if (matchingProof == null || !matchingProof.sampleId().equals(status.fresh().get(plan))) return "UNCONFIRMED";
+        return matchingProof.failure();
     }
 
     public Page<Reading> history(String trace, String id, String block, long from, long to, Integer loop,
