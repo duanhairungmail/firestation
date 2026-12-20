@@ -13,11 +13,12 @@ const reports={history:'历史数据查询',alarmStats:'设备告警统计',devi
 const report=ref<keyof typeof reports>()
 function openReport(key:keyof typeof reports){
  report.value=key
- menu.value=false
+ menu.value=true
  media.value=''
 }
 type Tab=keyof typeof tabs
-const tab=ref(s.adminTab as Tab),menu=ref(false),search=ref(''),filter=ref(''),selected=ref(-1)
+const tab=ref((s.adminTab in tabs?s.adminTab:"settings") as Tab),menu=ref(true),search=ref(''),filter=ref(''),selected=ref(-1)
+if(s.adminTab in reports)report.value=s.adminTab as keyof typeof reports
 const user=ref({...s.data.users[0]}),period=ref(s.data.period),limits=ref([...s.data.thresholds])
 const upgrade=ref(false),packageName=ref('')
 const icons={site:'⌂',gateways:'◉',devices:'▣',io:'◈',parameters:'⚙',settings:'⚙',locations:'◎',power:'ϟ',history:'◷',alarmStats:'△',deviceStats:'▥',audit:'▤'}
@@ -51,7 +52,7 @@ function order(key:string){
  sort.value=key;page.value=1;selected.value=-1
 }
 function changePage(n:number){page.value=n;selected.value=-1}
-function go(k:Tab){report.value=undefined;page.value=1;sort.value=type.value=media.value="";tab.value=k;menu.value=false;selected.value=-1;filter.value=search.value=''}
+function go(k:Tab){report.value=undefined;page.value=1;sort.value=type.value=media.value="";tab.value=k;menu.value=true;selected.value=-1;filter.value=search.value=''}
 async function persist(action:string,target:string,change:(station:Station)=>void){
  const ok=await s.save(action,target,change)
  if(ok)ElMessage.success('已保存模拟数据')
@@ -100,7 +101,7 @@ async function restore(){
 }
 function savePeriod(){return persist('采集周期',period.value+' 秒',station=>{station.period=period.value})}
 function pause(){return persist(s.data.paused?'恢复采集':'暂停采集','站点',station=>{station.paused=!station.paused})}
-function saveLimits(){return persist('告警阈值参考设置','站点',station=>{station.thresholds=[...limits.value]})}
+function saveLimits(){if(limits.value.some((n,i)=>!Number.isInteger(n)||n<0||(i>0&&n<=limits.value[i-1])))return ElMessage.warning("五级参考值须为逐级递增的非负整数");return persist('告警阈值参考设置','站点',station=>{station.thresholds=[...limits.value]})}
 async function saveRule(){
  if(await persist('修改报警设置',rule.value.name,station=>{
   station.rules[ruleIndex.value]={...rule.value,updated:simulationDate(s.now)}
@@ -189,21 +190,21 @@ async function remove(){
 }
 </script>
 <template>
-<div class="adm" :class="{'admin-toolbar':report}">
-<header><button class="icon neutral" data-op="menu" @click="menu=!menu">☰</button><strong>{{s.title}}</strong><small class="push">{{report?reports[report]:'本地演示'}} · 管理员</small><button class="icon" data-op="home" @click="s.home">⌂</button><button class="icon neutral" @click="s.logout()">×</button></header>
+<div class="adm" :class="{'admin-toolbar':report,expanded:menu}">
+<header><button class="icon neutral" data-op="menu" @click="menu=!menu">☰</button><strong>{{s.current?'剩余电流':'极早期'}}　/　{{report?reports[report]:tabs[tab]}}</strong><small class="push">{{report?reports[report]:'本地演示'}} · 管理员</small><button class="icon" data-op="home" @click="s.home">返回首页</button><button class="icon neutral" @click="s.logout()">退出登录</button></header>
 <nav v-if="menu"><b>▤　参数设置　⌃</b><button v-for="(t,k) in tabs" :key="k" :class="{neutral:!!report||k!==tab}" :data-op="k" @click="go(k)"><span aria-hidden="true">{{icons[k]}}</span>{{t}}</button>
 <b>▤　数据管理　⌃</b>
 <button v-for="(name,key) in reports" :key="key" :class="{neutral:report!==key}" :data-op="key" @click="openReport(key)">
 <span aria-hidden="true">{{icons[key]}}</span>{{name}}</button></nav>
-<div v-if="!report" class="pane" @click="menu=false">
+<div v-if="!report" class="pane">
 <Parameters v-if="tab==='parameters'"/>
 <StationTools v-else-if="tab==='site'||tab==='io'" :tab="tab" :key="tab"/>
 <template v-else-if="tab==='settings'">
 <section><div class="bar"><h2>用户管理</h2><div class="push"></div><button @click="user={login:'',name:'',role:'操作员'}">新增用户</button><button class="red" :disabled="user.login==='admin'" @click="removeUser">删除用户</button><button class="gold" @click="saveUser">保存用户</button></div>
 <div class="fields"><label><span>登录名</span><select v-if="s.data.users.some(u=>u.login===user.login)" :value="user.login" @change="user={...s.data.users[($event.target as HTMLSelectElement).selectedIndex]}"><option v-for="u in s.data.users" :key="u.login">{{u.login}}</option></select><input v-else v-model.trim="user.login"></label>
 <label><span>姓名</span><input v-model.trim="user.name"></label><label v-for="l in ['密码','确认密码','复位验证码']" :key="l"><span>{{l}}</span><input disabled placeholder="演示模式"></label>
-<label><span>所属角色</span><select v-model="user.role"><option>系统管理员</option><option>操作员</option></select></label></div></section>
-<section><div class="bar"><h2>参数设置</h2><div class="push"></div><button @click="backup">数据备份</button><button class="red" @click="restore">数据还原</button><button class="gold" @click="upgrade=true;packageName=''">软件升级</button><small>版本号：YDY-2025060001</small></div>
+<label><span>所属角色</span><select v-model="user.role"><option>系统管理员</option><option>操作员</option><option>审计员</option></select></label></div></section>
+<section><div class="bar"><h2>参数设置</h2><div class="push"></div><button @click="backup">数据备份</button><button class="red" @click="restore">数据还原</button><button class="gold" @click="upgrade=true;packageName=''">软件升级</button><small>版本号：独立演示 1.0</small></div>
 <form class="operations" @submit.prevent="savePeriod"><label>采集任务周期　<input v-model.number="period" type="number" min="1" max="60" required> 秒</label><button class="gold">保存</button><button type="button" class="red" @click="pause">{{s.data.paused?'恢复':'暂停'}}</button></form></section>
 <section v-if="!s.current"><form @submit.prevent="saveLimits"><div class="bar"><h2>告警阈值参考设置</h2><button class="push gold">保存</button></div><div class="refs"><label v-for="(l,i) in levels" :key="i"><span>{{l}}</span><input v-model.number="limits[i]" type="number" min="0" required></label></div></form></section>
 <section><div class="bar"><h2>报警设置</h2><button class="push" @click="rule={...s.data.rules[ruleIndex]};rulesOpen=true">修改报警设置</button></div>
@@ -226,7 +227,7 @@ async function remove(){
 <DeviceMedia v-if="media&&selected>=0" :device="s.data.devices[selected]" :kind="media" @close="media=''"/>
 </section></template></div>
 <ElDialog v-model="upgrade" title="软件升级" width="460px">
-<p>当前版本　YDY-2025060001</p><p>离线演示仅预览文件名，不读取或执行升级包。</p>
+<p>当前版本　独立演示 1.0</p><p>离线演示仅预览文件名，不读取或执行升级包。</p>
 <input type="file" @change="packageName=($event.target as HTMLInputElement).files?.[0]?.name||''">
 <template #footer><ElButton @click="upgrade=false">关闭</ElButton><ElButton type="primary" :disabled="!packageName" @click="ElMessage.info('已模拟选择 '+packageName+'，版本未变更');upgrade=false">模拟升级</ElButton></template>
 </ElDialog>
@@ -239,5 +240,5 @@ async function remove(){
 <ElDialog v-model="rulesOpen" title="修改报警设置" width="500px"><form @submit.prevent="saveRule">
 <label class="edit-row">判定方式<select v-model="rule.op"><option>上限</option><option>下限</option></select></label><label class="edit-row">设定值<input type="number" v-model.number="rule.value" required></label><label class="edit-row">模板<input v-model="rule.text" required></label><ElButton native-type="submit" type="primary">确定</ElButton></form></ElDialog>
 </div>
-<RolePanel v-if="report" :key="report" :admin-page="report" @click="menu=false"/>
+<RolePanel v-if="report" :key="report" :admin-page="report"/>
 </template>

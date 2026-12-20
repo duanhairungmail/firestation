@@ -1,48 +1,64 @@
-.online {color-scheme:dark;min-width:0;min-height:0;font-size:clamp(14px,1vw,20px);font-variant-numeric:tabular-nums}
-.online header {min-height:64px}
-.online h1 {margin:0;font-size:clamp(19px,1.5vw,32px)}
-.online nav {top:22%;right:2%}
-.online #login {margin:auto;width:min(410px,90vw);padding:36px;border:1px solid #2e6495;border-radius:8px;background:#10264beb;box-shadow:0 20px 60px #02091e99;font-size:16px}
-.online #login h2 {margin:0 0 30px}
-.online #login small {display:block;text-align:center;margin-top:18px;color:#b9cfe5}
-.online #login p {min-height:22px;font-size:14px}
-.online #login input {min-width:0}
-.monitor-body {flex:1;overflow:auto;padding:8px 3vw 28px;scrollbar-color:#3c7097 #101b34}
-.online .bar,.online .toolbar form,.online .device-heading {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.online .bar {min-height:44px;margin-bottom:10px;color:#c4ddf4}
-.online .toolbar {border-block:1px solid #26517d;padding:10px 0;margin-bottom:18px}
-.online strong,.online h3 {color:white;font-size:1.16em;margin:0;overflow-wrap:anywhere}
-.online .spacer {flex:1}
-.online .tag,.online .note {color:#98bcd9}
-.online .note {margin-top:22px}
-.online button,.monitor-body input,.monitor-body select {border:1px solid #386e99;border-radius:4px;color:#e4f7ff;background:#102f54;padding:7px 15px}
-.online button:hover:not(:disabled),.online .active {background:#165c89;border-color:#6ce7ff}
-.online button:disabled {opacity:.45;cursor:default}
-.online .panel {padding:18px 22px;background:linear-gradient(120deg,#122f55ee,#0c1d39ed);border:1px solid #285a80;border-radius:6px;margin-bottom:16px;overflow:auto}
-.online .device-heading {width:100%;text-align:left;border:0;padding:4px 0 14px;background:transparent;color:#69ddff;border-bottom:1px solid #326086}
-.online .device-heading img {height:30px}
-.online .smokes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:0 16px}
-.online .block-summary {margin:10px 0 0;font-size:.94em}
-.online .block-summary time {position:static;margin-left:auto;color:#a6c5df}
-.online .smokes .panel:only-child .values {gap:clamp(22px,6vw,120px);font-size:1.25em}
-.online .smokes .panel:only-child .values b {font-size:2em}
-.online .smokes .panel:only-child .block-summary {border-top:1px solid #294b6b;margin:12px 0}
-.online .smokes .panel:only-child .device-heading {border:0}
-.online .currents .panel:only-child .loop-tile {padding:26px 5px;font-size:1.12em}
-.online .currents .panel:only-child .loop-tile strong {font-size:2em}
-.online .values {display:flex;gap:20px;flex-wrap:wrap;color:#9fc7e8;margin-bottom:10px}
-.online .values b,.online .loop-tile strong {font:600 1.55em Arial;color:white;margin:0 4px}
-.online .loop-row {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
-.online .loop-tile {display:grid;justify-items:center;gap:8px;padding:14px 5px;font:inherit;color:#96ddff;overflow-wrap:anywhere}
-.online .loop-tile small {color:#bdd4eb}
-.online .FRESH {color:#64efc6}
-.online .STALE,.online .LAST_KNOWN,.online .UNCERTAIN,.online .warning {color:#ffca70}
-.online [role=alert] {color:#ffaca6;overflow-wrap:anywhere}
-.online .empty {text-align:center;margin:12vh 0}
-.online table {border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}
-.online td,.online th {padding:8px 12px;border-bottom:1px solid #26486b}
-.online th {color:#9ecaf2;background:#0b2242}
-.online td button {padding:3px 10px}
-.online .frame {word-break:break-all;white-space:normal;min-width:240px;font-family:monospace}
-.online .trend {height:250px;min-width:540px}
-@media(max-width:950px){.online .loop-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.online.login-screen{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr;background:radial-gradient(ellipse at 30% 40%,#17436e,#081627 70%)}
+.online.login-screen .gridart{width:80vw;height:65vh;left:0;bottom:0;opacity:.32}
+.online #login{margin:auto;width:min(430px,90vw);padding:36px;border:1px solid #335679;border-radius:14px;background:#10243def;box-shadow:0 18px 74px #010c1d66;font-size:16px}
+.online #login label{display:block;color:#bcd2ed;font-size:14px;margin-top:22px}
+.online input[type=datetime-local],.online #login input{background:#0a1c30;border:1px solid #325273;border-radius:6px;padding:9px 12px;width:auto}
+.online #login input{margin-top:8px;width:100%;font-size:16px}
+.online #login p{min-height:22px;font-size:14px}
+.online #login button{background:linear-gradient(120deg,#1788ea,#1062c6);height:46px;width:100%;border-radius:6px}
+.online #login small{display:block;text-align:center;margin-top:18px}
+.online .bar,.online .stat{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.online .stat{justify-content:center;flex-wrap:nowrap}
+.online .bar{padding:10px 0;color:#b6cce6}
+.online .bar button,.online td button,.online .pager button{background:#133152;padding:.42em .85em;border:1px solid #2d5277;border-radius:5px}
+.online .bar button:hover,.online .bar .active,.online td button:hover{background:#1576ce;color:white}
+.online .spacer{flex:1}
+.online .toolbar{padding-top:0}
+.online .bar strong,.online h3{color:#eff8ff;margin:0;font-size:1.13em}
+.online .panel{padding:12px 18px;border-radius:10px;background:var(--panel);border:1px solid var(--line);margin-bottom:12px;overflow:auto}
+.online .panel p,.online .info p{color:#9cbad5;overflow-wrap:anywhere}
+.online .panel p{margin:0 0 12px;font-size:.9em}
+.online td,.online th{padding:7px 10px}
+.online .frame{word-break:break-all;white-space:normal;min-width:240px;font-family:monospace}
+.online .trend{height:250px;min-width:540px}
+.online .FRESH{color:#43dfb7}
+.online .STALE,.online .LAST_KNOWN,.online .UNCERTAIN,.online .warning{color:#ffbd5c}
+.online .UNKNOWN{color:#b2c5db}
+.online [role=alert]{color:#ff908e;overflow-wrap:anywhere}
+.online .deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--gap);align-content:start;max-height:calc(100vh - var(--head) - var(--sum) - 164px);overflow:auto}
+.online .currents{grid-template-columns:1fr}
+.online .deck .sensor{justify-content:start;gap:10px;color:#eff7ff}
+.online .deck .sensor>.row strong{font-size:1.25em}
+.online .solo .sensor{padding:clamp(16px,1.6vw,32px);font-size:1.13em}
+.online .block{border-top:1px solid #294460;padding-top:.68em}
+.online .stamp{font-size:.92em;color:#aec9e4}
+.online .values{display:flex;align-items:center;gap:8px;margin:.75em 0 .15em}
+.online .values>div{flex:1;padding:.72em;background:#0b1d32aa;border-radius:7px}
+.online .values small{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.online .values svg{color:#65ccff}
+.online .values b,.online .loops b{font-size:1.5em;font-weight:600}
+.online .major b{font-size:2.2em;color:#69dcff}
+.online .solo .values>div{padding:1vw 1.35vw}
+.online .deck:not(.solo) .values>div{padding:.5em}
+.online .deck:not(.solo) .values b{font-size:1.2em}
+.online .loops{margin-top:.75em}
+.online .loop-tile{display:flex;flex-direction:column;gap:.4em;padding:.8em .25em}
+.online .loop-tile small{white-space:normal;overflow-wrap:anywhere}
+.online .reason{display:block;margin-top:.4em;font-size:.78em;overflow-wrap:anywhere}
+.online .pager{color:#9db9d6;font-size:.91em}
+.online .plot{display:grid;place-items:center;min-height:126px}
+.online .plot text{fill:#9fbbd8;font-size:10px}
+.online .detail-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,25vw);gap:var(--gap)}
+.online .detail-data{min-width:0}
+.online .detail-layout aside{align-self:start;grid-template-rows:minmax(280px,auto) auto}
+.online footer select{height:2em}
+.online .alarms .event{justify-content:flex-start}
+@media(max-width:1100px){.online .deck{max-height:none}.online .detail-layout{grid-template-columns:1fr}.online .tools form{flex-wrap:wrap}.online footer{height:auto;gap:8px}.online .values{flex-wrap:wrap}}
+@media(max-width:650px){.online .summary .badge,.online .values svg{display:none}.online .summary .stat{gap:3px}.online .tools .search{width:10em}.online .headright{font-size:.85em}.online .summary .site{width:100%}.online .values b{font-size:1.1em}}
+
+/* 小屏下减少单台设备的纵向留白，保持六路、状态字、采集时效同时可见。 */
+@media(max-height:810px){
+  .online .solo .sensor{padding:14px 18px;gap:7px;font-size:1.05em}
+  .online .solo .values>div{padding:10px 14px}
+  .online .solo .loop-tile{padding:.65em .2em}
+}

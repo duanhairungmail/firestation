@@ -14,7 +14,7 @@ async function login(p, account = 'admin') {
   await p.waitForSelector('#login', { state: 'hidden' })
 }
 async function menu(p, name) {
-  await p.click('[data-op="menu"]')
+  if (!await p.locator('[data-op="'+name+'"]').isVisible()) await p.click('[data-op="menu"]')
   await p.click('[data-op="' + name + '"]')
 }
 async function confirm(p, name = '确定') {
@@ -57,7 +57,7 @@ async function navigation(p, base) {
     if (/\/(charts|drawing|Trend)-.*\.js/.test(request.url())) charts.push(request.url())
   })
   await p.goto(base)
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
   assert.deepEqual(charts, [])
   await failOnce(p, current)
   await p.click('#switch-mode')
@@ -65,31 +65,31 @@ async function navigation(p, base) {
   assert.equal(p.url(), base)
   assert.match(await p.title(), /极早期/)
   assert.equal(await get(p, current), null)
-  assert.equal(await p.locator('.station-device').count(), 8)
+  assert.equal(await p.locator('.sensor').count(), 8)
   await p.click('#switch-mode')
-  await p.waitForSelector('.loop-tile')
+  await p.waitForSelector('.circuit')
   const devices = (await get(p, current)).devices
   assert.equal(devices.length, 6)
-  assert.equal(devices[0].name, '剩余电流监测仪 01')
-  await p.locator('.loop-tile').nth(8).click()
+  assert.equal(devices[0].name, '一号进线柜')
+  await p.locator('.circuit').nth(8).dblclick()
   await p.waitForSelector('.trend canvas')
   assert.ok(charts.length >= 3)
   assert.equal(await p.innerText('.dd-loop .active'), '3')
   await button(p, '历史数据')
   await p.waitForSelector('.rec-body canvas')
   await p.goBack()
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
   assert.equal(p.url(), base)
   assert.equal(await p.locator('.rec-wrap,.dd-page').count(), 0)
   await p.goForward()
-  await p.waitForSelector('.loop-tile')
+  await p.waitForSelector('.circuit')
   await failOnce(p, smoke, 'getItem')
   await p.evaluate(() => { location.hash = 'smoke' })
   await p.getByText(/加载极早期失败/).first().waitFor()
   assert.equal(p.url(), base + '#current')
   assert.match(await p.title(), /剩余电流/)
   await p.goto(base + '#smoke')
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
   await p.addInitScript(key => {
     const read = Storage.prototype.getItem
     Storage.prototype.getItem = function (k) {
@@ -102,7 +102,7 @@ async function navigation(p, base) {
   }, smoke)
   await p.reload()
   await button(p, '重新加载')
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
 }
 
 async function concurrency(p, base) {
@@ -122,14 +122,14 @@ async function concurrency(p, base) {
   assert.equal(await other.inputValue(period), '27')
   await home(other)
   await other.click('#switch-mode')
-  await other.waitForSelector('.loop-tile')
+  await other.waitForSelector('.circuit')
   assert.equal((await get(p, smoke)).period, 19)
   const logs = await get(p, logKey)
   assert.equal(logs.filter(l => l.action === '用户登录').length, 2)
   assert.deepEqual(logs.filter(l => l.action === '采集周期').map(l => l.result), ['失败', '成功'])
   // 重新读同一快照，两个标签页同时写，只有一个可以提交。
   await other.goto(base)
-  await other.waitForSelector('.station-device')
+  await other.waitForSelector('.sensor')
   await other.reload()
   await other.click('#admin-nav')
   await p.reload()
@@ -167,7 +167,7 @@ async function permissions(p, base) {
     await p.click('#alarm-nav')
   }
   await ack()
-  await failed(p, smoke, () => login(p))
+  await failed(p, smoke, async () => { await login(p); await confirm(p) })
   const logs = (await get(p, logKey)).filter(l => l.action === '单条告警确认')
   assert.deepEqual(logs.map(l => [l.account, l.result]), [
     ['admin', '失败'], ['audit', '拒绝'], ['oper', '拒绝'], ['', '取消']
@@ -175,9 +175,10 @@ async function permissions(p, base) {
   await p.locator('.rec-panel select').nth(1).selectOption('未确认')
   assert.equal(await p.locator('.rec-body tbody tr').count(), 2)
   await ack()
+  await confirm(p)
   await p.getByText('共 1 条', { exact: true }).waitFor()
   await p.click('.rec-close')
-  await p.locator('.station-device').nth(2).click()
+  await p.locator('.sensor').nth(2).dblclick()
   await button(p, '消音')
   await confirm(p, '取消')
   await failed(p, smoke, async () => { await button(p, '复位'); await confirm(p) })
@@ -198,7 +199,7 @@ async function permissions(p, base) {
 
 async function loopSave(p, base) {
   await p.goto(base + '#current')
-  await p.locator('.loop-tile').nth(8).click()
+  await p.locator('.circuit').nth(8).dblclick()
   await button(p, '回路设置')
   await login(p)
   const field = '.el-dialog input[name=name]'
@@ -209,28 +210,29 @@ async function loopSave(p, base) {
   assert.equal(await p.getByText('回路设置已保存').count(), 0)
   await button(p, '取消')
   await p.click('.dd-events button')
+  await confirm(p)
   await p.waitForFunction(key => JSON.parse(localStorage.getItem(key)).alarms[0].confirmed, current)
   await p.reload()
-  await p.locator('.loop-tile').nth(8).click()
+  await p.locator('.circuit').nth(8).dblclick()
   assert.doesNotMatch(await p.innerText('.dd-meta'), /失败的名称/)
   await button(p, '返回首页')
-  await p.locator('.loop-tile').nth(25).click()
-  await failed(p, current, () => p.click('.dd-events button').then(() => login(p)))
+  await p.locator('.circuit').nth(25).dblclick()
+  await failed(p, current, () => p.click('.dd-events button').then(() => login(p)).then(() => confirm(p)))
   await button(p, '返回首页')
-  await p.locator('.loop-tile').nth(8).click()
+  await p.locator('.circuit').nth(8).dblclick()
   await button(p, '回路设置')
   await p.fill(field, '正确名称')
   await button(p, '确定')
   await p.getByText(/回路名称.*正确名称/).waitFor()
   assert.equal((await get(p, current)).alarms[1].confirmed, false)
   await p.reload()
-  await p.locator('.loop-tile').nth(8).click()
+  await p.locator('.circuit').nth(8).dblclick()
   assert.match(await p.innerText('.dd-meta'), /正确名称/)
 }
 
 async function parameters(p, base) {
   await p.goto(base + '#current')
-  await p.locator('.loop-tile').nth(8).click()
+  await p.locator('.circuit').nth(8).dblclick()
   await button(p, '设备设置')
   await login(p)
   const field = name => p.locator('#params [name="' + name + '"]')
@@ -289,7 +291,7 @@ async function parameters(p, base) {
     localStorage.setItem(key, JSON.stringify(station))
   }, current)
   await p.reload()
-  await p.locator('.loop-tile').nth(8).click()
+  await p.locator('.circuit').nth(8).dblclick()
   await button(p, '设备设置')
   await login(p)
   await button(p, '设置')
@@ -331,13 +333,13 @@ async function management(p, base) {
   assert.equal(await p.inputValue(edit), '新的设备名')
   assert.match(await p.innerText('.grid-list'), /1号主变室/)
   await button(p, '确定')
-  await p.getByText('新的设备名').waitFor()
+  await p.locator('.grid-list').getByText('新的设备名').waitFor()
   assert.equal((await get(p, smoke)).ports, undefined)
   await menu(p, 'settings')
   const restore = async () => { await button(p, '数据还原'); await confirm(p) }
   await failed(p, smoke, restore)
   await menu(p, 'devices')
-  await p.getByText('新的设备名').waitFor()
+  await p.locator('.grid-list').getByText('新的设备名').waitFor()
   await p.locator('.grid-list tbody tr').first().click()
   const remove = async () => { await button(p, '删除'); await confirm(p) }
   await failed(p, smoke, remove)
@@ -347,7 +349,7 @@ async function management(p, base) {
   await p.fill(edit, '替补设备')
   await p.locator('.el-dialog input[type=number]').first().fill('9')
   await button(p, '确定')
-  await p.getByText('替补设备').waitFor()
+  await p.locator('.grid-list').getByText('替补设备').waitFor()
   assert.equal((await get(p, smoke)).devices.at(-1).id, 9)
   await home(p)
   await p.click('#alarm-nav')
@@ -361,7 +363,7 @@ async function management(p, base) {
   await p.click('.rec-close')
   await p.click('#admin-nav')
   await restore()
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
   assert.equal((await get(p, smoke)).devices[0].id, 1)
   // 兼容无模块标志、缺失设备且没有名称快照的历史记录。
   await p.evaluate(key => {
@@ -380,7 +382,7 @@ async function historical(p, base) {
   await p.clock.install({ time: new Date(2026, 10, 10, 12) })
   for (const mode of ['current', 'smoke']) {
     await p.goto(base + '#' + mode)
-    await p.locator(mode === 'current' ? '.loop-tile' : '.station-device').nth(mode === 'current' ? 8 : 0).click()
+    await p.locator(mode === 'current' ? '.circuit' : '.sensor').nth(mode === 'current' ? 8 : 0).dblclick()
     await button(p, '历史数据')
     await p.locator('.rec-panel input[type=date]').last().fill('2026-11-09')
     for (const metric of mode === 'current' ? ['剩余电流', '谐波'] : ['热释离子']) {
@@ -412,8 +414,8 @@ async function stationTools(p, base) {
   await login(p)
   await menu(p, 'site')
   await p.setInputFiles('.upload input', 'assets/765.png')
-  await p.waitForSelector('.extra tbody img')
-  assert.equal((await get(p, smoke)).images[0].name, '765.png')
+  await p.waitForSelector('.extra tbody tr:nth-child(2) img')
+  assert.equal((await get(p, smoke)).images.at(-1).name, '765.png')
   await menu(p, 'io')
   const outputs = p.locator('.io-panel article')
   const toggle = p.locator('.io-panel .bar input[type=checkbox]')
@@ -443,7 +445,7 @@ async function stationTools(p, base) {
   await p.waitForSelector('.alarm-reset')
   await home(p)
   await p.click('#switch-mode')
-  await p.waitForSelector('.loop-tile')
+  await p.waitForSelector('.circuit')
   await p.click('#admin-nav')
   await menu(p, 'io')
   assert.equal(await outputs.count(), 2)
@@ -459,7 +461,7 @@ async function stationTools(p, base) {
 
 async function reports(p, base) {
   await p.goto(base + '#current')
-  await p.waitForSelector('.loop-tile')
+  await p.waitForSelector('.circuit')
   await p.evaluate(key => {
     const data = JSON.parse(localStorage.getItem(key))
     data.alarms[0].text = '="测试",告警'
@@ -476,6 +478,7 @@ async function reports(p, base) {
   await button(p, '查询')
   assert.deepEqual(await csv(p), records)
   await button(p, '设备告警统计')
+  await login(p)
   const stats = await csv(p)
   const station = await get(p, current)
   const labels = ['欠压', '过压']
@@ -501,10 +504,9 @@ async function reports(p, base) {
   assert.equal(await p.locator('.rec-body tbody tr').count(), 1)
   assert.equal(await p.locator('.device-summary b').first().innerText(), '6')
   await button(p, '详情')
-  assert.match(await p.innerText('.dd-head b'), /02/)
+  assert.match(await p.innerText('.dd-head b'), /二号进线柜/)
   await p.goto(base + '#smoke')
   await p.click('#data-nav')
-  await login(p)
   await p.selectOption('select[name=device]', '1')
   await p.waitForSelector('.rec-body canvas')
   await p.selectOption('select[name=device]', '')
@@ -529,7 +531,7 @@ async function reports(p, base) {
 
 async function legacyParameters(p, base) {
   await p.goto(base + '#current')
-  await p.waitForSelector('.loop-tile')
+  await p.waitForSelector('.circuit')
   await p.evaluate(key => {
     const station = JSON.parse(localStorage.getItem(key))
     station.devices[1].settings = { channels: [{ limit: 0, delay: 0 }] }
@@ -561,7 +563,7 @@ async function legacyParameters(p, base) {
   assert.equal(channels.length, 6)
   assert.equal(channels[0].limit, 0)
   await p.goto(base + '#smoke')
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
   await p.evaluate(key => {
     const station = JSON.parse(localStorage.getItem(key))
     station.devices[0].settings = { delays: [0, 2, 3, 4, 5] }
@@ -583,7 +585,7 @@ async function legacyParameters(p, base) {
 
 async function adminLists(p, base) {
   await p.goto(base)
-  await p.waitForSelector('.station-device')
+  await p.waitForSelector('.sensor')
   // 排序后第二页只剩原数组下标 0 的记录。
   await p.evaluate(key => {
     const station = JSON.parse(localStorage.getItem(key))
@@ -624,7 +626,7 @@ async function adminLists(p, base) {
   assert.equal(await rows.count(), 1)
   assert.match(await rows.first().innerText(), /网关二/)
   await menu(p, 'gateways')
-  await rows.last().dblclick()
+  await rows.last().locator('td').nth(1).dblclick()
   await p.fill(edit, '改名网关')
   const code = p.locator('.el-dialog input').last()
   for (const invalid of ['GW01', 'GW#', 'GW+', 'GW/']) {

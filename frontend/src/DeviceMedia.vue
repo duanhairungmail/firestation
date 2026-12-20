@@ -33,7 +33,7 @@ function upload(e:Event){
 async function save(){
  if(props.kind==='terminals'){
   const numbers=new Set(terminals.value.map(t=>t.no))
-  if(numbers.size!==terminals.value.length||terminals.value.some(t=>!t.name.trim()||![t.no,t.loop].every(n=>Number.isInteger(n)&&n>=1&&n<=99)))return ElMessage.warning('名称必填，编号须为 1–99 且终端编号不可重复')
+  if(numbers.size!==terminals.value.length||terminals.value.some(t=>!t.name.trim()||t.loop>6||![t.no,t.loop].every(n=>Number.isInteger(n)&&n>=1&&n<=99)))return ElMessage.warning('名称必填，编号须为 1–99，回路须为 1–6 且终端编号不可重复')
  }else if(props.kind==='photos'&&pictures.value.some(p=>!p.name.trim()))return ElMessage.warning('图片名称不能为空')
  if(props.kind==='map'&&!plans.value[current.value])return
  const action=props.kind==='map'?'设备定位':props.kind==='terminals'?'终端设置':'安装图片'

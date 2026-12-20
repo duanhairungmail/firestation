@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue'
 import { channel, clearSession, request, message, type Station } from './api'
+import Brand from '../Brand.vue'
+import Substation from '../Substation.vue'
 import Dashboard from './Dashboard.vue'
 
 const station = ref<Station>()
@@ -54,15 +56,15 @@ async function logout() {
 </script>
 <template>
   <Dashboard v-if="station" :initial="station" @logout="logout" @changed="expired" />
-  <div v-else class="station online login-screen">
-    <header><h1>消防监测站</h1></header>
+  <div v-else class="lt online login-screen">
+    <header><Brand/><span class="demo">站端监测 · 只读</span></header><Substation/>
     <form id="login" @submit.prevent="login">
       <h2>站端登录</h2>
       <label>账号<input id="user" v-model="account" autocomplete="username" required></label>
       <label>口令<input id="pass" v-model="password" autocomplete="current-password" type="password" required autofocus></label>
       <p role="alert">{{error}}</p>
       <button class="enter" :disabled="busy">{{busy ? '连接中…' : '登录'}}</button>
-      <small>本站管理员账号 · 只读监测</small>
+      <small>请使用本站管理员账号和口令</small>
     </form>
   </div>
 </template>

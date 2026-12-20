@@ -1,0 +1,4 @@
+<template>
+<svg class="gridart" viewBox="0 0 270 100" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+<g fill="none" stroke="currentColor" stroke-width="1.15"><path id="pole" d="M45 100 62 24 70 2 78 24 95 100M51 75h38M55 55h30M60 34h20M62 24l16 10-23 21 34 20-44 25m33-76L62 34l23 21-34 20 44 25M62 20 44 28h52l-18-8M59 40 37 48h66l-22-8M55 60 30 68h80l-25-8M44 28v5m52-5v5M37 48v5m66-5v5M30 68v5m80-5v5"/><use href="#pole" transform="translate(155 35) scale(.65)"/><path d="M-5 2Q5 23 44 33Q123 60 96 33 Q160 74 184 56Q235 79 217 56Q246 69 270 49M-5 27Q16 51 37 53M103 53Q153 86 222 69L270 60M-5 48Q13 72 30 73M110 73Q165 100 227 82L270 72"/></g></svg>
+</template>

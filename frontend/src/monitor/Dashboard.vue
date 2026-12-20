@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, onUnmounted, watch } from 'vue'
 import { devicePath, labels, message, request, time, type Device, type Latest, type Module, type Page, type Point, type Station } from './api'
+import Brand from '../Brand.vue'
+import Substation from '../Substation.vue'
+import LivePanel from './LivePanel.vue'
 import Records from './Records.vue'
 
 const props = defineProps<{initial: Station}>()
@@ -17,6 +20,10 @@ const selected = ref('')
 const loop = ref(1)
 const devices = ref<Latest[]>([])
 const detail = computed(() => selected.value ? devices.value[0] : undefined)
+const list = ref(false)
+const focusId = ref('')
+const pageSize = ref(8)
+const status = ref('')
 const current = computed(() => module.value === 'current')
 const records = ref<{block: string, point: Point} | 'frames'>()
 const interval = ref(2)
@@ -63,7 +70,7 @@ async function refresh() {
     }
     station.value = info
     syncedAt = performance.now()
-    const query = new URLSearchParams({module: module.value, limit: current.value ? '6' : '16'})
+    const query = new URLSearchParams({module: module.value, limit: current.value ? '6' : String(pageSize.value)})
     if (keyword.value) query.set('keyword', keyword.value)
     const cursor = cursors.value.at(-1)
     if (cursor) query.set('cursor', cursor)
@@ -111,12 +118,16 @@ function search() {
   reload()
 }
 function switchModule(value: Module) {
+  status.value=''
+  focusId.value=''
+  loop.value=1
   module.value = value
   filter.value = ''
   history.replaceState(null, '', '#' + value)
   search()
 }
 function openDevice(id: string, no = 1) {
+  if(id) focusId.value=id
   selected.value = id
   loop.value = no
   reload()
@@ -137,103 +148,215 @@ onUnmounted(() => {
   stop()
   document.removeEventListener('visibilitychange', visibility)
 })
+// 每个区块独立判定时效。汇总和侧栏仅统计本页真实快照。
+const shown = computed(() => devices.value.filter(d => !status.value ||
+  (status.value === 'valid' ? d.blocks.every(b=>b.freshness==='FRESH') : d.blocks.some(b=>b.freshness!=='FRESH'))))
+const focus = computed(()=>detail.value ?? shown.value.find(d=>d.deviceId===focusId.value) ?? shown.value[0])
+const entries = computed(()=>devices.value.flatMap(d=>d.blocks.map(b=>({d,b})))
+  .sort((a,b)=>(b.b.reading.receivedAt??0)-(a.b.reading.receivedAt??0)))
+const count = (key:string)=>entries.value.filter(({b})=>b.freshness===key).length
+const stats = computed<[string,string,string,number,string][]>(()=>[
+  ['server','blue','本页设备',devices.value.length,'台'],
+  ['online','green','有效区块',count('FRESH'),'个'],
+  ['warning','gold','待核区块',entries.value.length-count('FRESH')-count('UNKNOWN'),'个'],
+  ['offline','gray','缺测区块',count('UNKNOWN'),'个']
+])
+function primary(d:Latest,no:number) {
+  const b=d.blocks.find(b=>b.block===(current.value?'C72':'S01'))
+  const p=b?.reading.points.find(p=>current.value ? p.scopeNo===no&&p.metric==='totalLeakage' : p.metric==='smokeline')
+  return b&&p ? {block:b.block,point:p} : undefined
+}
+const active = computed(()=>focus.value && primary(focus.value,loop.value))
+function historyForFocus(){
+  if (!focus.value || !active.value) return
+  const device=focus.value
+  focusId.value=device.deviceId
+  selected.value=device.deviceId
+  devices.value=[device]
+  records.value=active.value
+}
+function home(table=false) {
+  list.value=table
+  if (selected.value) {
+    records.value=undefined
+    openDevice('',loop.value)
+  }
+}
+function selectCard(d:Latest,n=1) {
+  focusId.value=d.deviceId
+  loop.value=n
+}
+async function fullscreen(){
+  if(document.fullscreenElement) await document.exitFullscreen()
+  else await document.documentElement.requestFullscreen()
+}
 refresh()
 </script>
-
 <template>
-<main class="station online">
-  <header>
-    <h1>{{labels[module]}}监测系统</h1>
-    <nav><button id="logout" @click="emit('logout')">退出登录</button></nav>
-  </header>
-  <div class="monitor-body">
-    <div class="bar">
-      <strong>{{station.name}}</strong>
-      <span class="tag">{{station.simulation ? '模拟站' : '站端'}} · 只读</span>
-      <span :class="{warning: station.brokerState !== 'SUBSCRIBED'}">MQTT {{station.brokerState === 'SUBSCRIBED' ? '已订阅' : '离线'}}</span>
-      <span v-if="station.storageState === 'PAUSED'" class="warning">存储暂停 {{station.pausedBuses.join('、')}}</span>
-      <span class="spacer"></span>
-      <template v-if="!records">
-        <select aria-label="刷新间隔" v-model.number="interval"><option v-for="n in [1,2,5,10,30]" :key="n" :value="n">{{n}} 秒</option></select>
-        <button id="refresh" :disabled="busy" @click="refresh">{{error ? '重试' : '刷新'}}</button>
-      </template>
-      <span>站点快照 {{time(station.serverTime).slice(0,19)}} (UTC+8)</span>
+<div class="lt online">
+<header>
+  <Brand/>
+  <nav>
+    <button :class="{on:!selected&&!list}" @click="home()"><ico n="grid"/>实时监测</button>
+    <button :class="{on:!!selected&&!records}" :disabled="!focus" @click="focus&&openDevice(focus.deviceId,loop);records=undefined"><ico n="server"/>设备详情</button>
+    <button :class="{on:records&&records!=='frames'}" :disabled="!active||!!records" @click="historyForFocus"><ico n="chart"/>历史报表</button>
+    <button :class="{on:!selected&&list}" @click="home(true)"><ico n="settings"/>设备台账</button>
+  </nav>
+  <div class="headright"><span class="demo">{{station.simulation?'模拟站':'站端'}} · 只读</span>
+    <time>{{time(station.serverTime).slice(11,19)}}</time>
+    <button id="logout" @click="emit('logout')">退出登录</button>
+    <button class="icon" title="切换全屏" aria-label="切换全屏" @click="fullscreen"><ico n="full"/></button>
+  </div>
+</header>
+<main>
+  <section v-if="!selected" class="summary">
+    <Substation/>
+    <div class="site"><strong :title="station.name">{{station.name}}</strong>
+      <div><i class="dot" :class="station.brokerState==='SUBSCRIBED'&&!error?'green':'gold'"></i>
+        {{error?'连接待核实':station.brokerState==='SUBSCRIBED'?'MQTT 已订阅':'MQTT 离线'}} · {{time(station.serverTime).slice(0,10)}}
+      </div>
     </div>
-    <div v-if="error && !records" role="alert">{{error}}　自动刷新已暂停，已有读数仅供核对。</div>
-    <div v-if="!selected" class="bar toolbar">
-      <button v-for="m in station.modules" :key="m" :data-module="m" :class="{active: module === m}" @click="switchModule(m)">{{labels[m]}}</button>
-      <form @submit.prevent="search">
-        <input v-model="filter" aria-label="设备筛选" maxlength="64" placeholder="设备名称或编号">
-        <button>查询</button><button type="button" @click="filter='';search()">重置</button>
-      </form>
-      <span class="spacer"></span>
-      <button :disabled="cursors.length === 1" @click="cursors.pop();reload()">上一页</button>
-      <span>第 {{cursors.length}} 页</span>
-      <button :disabled="!next" @click="next && cursors.push(next);reload()">下一页</button>
+    <div class="stat" v-for="[icon,color,title,n,unit] in stats" :key="title">
+      <span class="badge" :class="color"><ico :n="icon"/></span>
+      <div><small>{{title}}</small><b :class="color">{{n}}</b> <small>{{unit}}</small></div>
     </div>
-    <div v-else class="bar toolbar">
-      <button v-if="records" @click="records=undefined">返回详情</button>
-      <button v-else @click="openDevice('')">返回首页</button>
-      <strong>{{detail?.name}} · {{selected}}</strong>
-      <span v-if="detail">{{detail.busId}} / 从站 {{detail.slaveAddr}}</span>
-      <template v-if="detail && !records">
-        <button v-for="no in loops(detail)" :key="no" :class="{active: loop===no}" @click="loop=no">{{no}} 路</button>
-        <span v-if="current">{{detail.loopLocations[loop] || '位置未配置'}}</span>
-        <span class="spacer"></span><button @click="records='frames'">原帧核对</button>
-      </template>
-    </div>
-    <Records v-if="records" :device="selected" :target="records" :server-offset="station.serverTime - syncedAt"/>
-    <p v-else-if="!devices.length && !error" class="empty">{{busy ? '正在读取站端数据…' : keyword ? '无匹配设备' : '本站暂无设备'}}</p>
-    <template v-else-if="detail">
-      <section class="panel" v-for="b in detail.blocks" :key="b.block" :data-block="b.block">
-        <div class="bar">
-          <h3>{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
-          <span>{{b.reason}}　{{time(b.reading.receivedAt)}}</span>
-          <span>最近通信 {{b.lastResult || '—'}} · 线路 {{b.line.task}} / {{b.line.storage}}</span>
-          <span class="spacer"></span>{{b.reading.ruleVersion}}
+  </section>
+  <div v-if="station.storageState==='PAUSED'" class="warning">存储暂停 {{station.pausedBuses.join('、')}}</div>
+  <div v-if="error && !records" role="alert">{{error}}　自动刷新已暂停，已有读数仅供核对。</div>
+  <div :class="{work:!selected}">
+    <section :class="{matrix:!selected}">
+      <div v-if="!selected" class="tools wrap">
+        <div class="seg">
+          <button v-for="m in station.modules" :key="m" :data-module="m" :class="{active:module===m}" @click="switchModule(m)">
+            <ico :n="m==='current'?'bolt':'wind'"/>{{labels[m]}}
+          </button>
         </div>
-        <p>批次 {{b.reading.sampleId || '—'}}　请求 {{b.reading.requestId || '—'}}</p>
-        <table>
-          <thead><tr><th>指标</th><th>原始字</th>
-            <template v-if="b.block==='C72'"><th>旧版值</th><th>协议对照</th><th>回路配置</th></template>
-            <th v-else>{{current ? '十六进制' : '读数'}}</th>
-            <th>依据</th><th>查询</th></tr></thead>
-          <tbody><tr v-for="p in b.reading.points.filter(p=>!p.scopeNo || p.scopeNo===loop)" :key="p.metric" :data-metric="p.metric">
-            <td>{{labels[p.metric] || p.metric}}</td><td>{{p.raw ?? '—'}}</td>
-            <template v-if="b.block==='C72'"><td>{{p.legacyValue ?? '—'}} {{p.legacyUnit}}</td><td>{{p.protocolValue ?? '—'}}</td><td>{{p.enabled ? '启用' : '停用'}}</td></template>
-            <td v-else>{{p.hex ?? p.value ?? '—'}} {{p.unit}}</td>
-            <td>{{p.source}}</td>
-            <td><button :data-history="p.metric" @click="records={block:b.block,point:p}">历史</button></td>
+        <span class="fill"></span>
+        <select v-if="!current" aria-label="每页台数" v-model.number="pageSize" @change="search"><option v-for="n in [2,4,8,16]" :value="n">{{n}} 台/页</option></select>
+        <select v-model="status" aria-label="本页时效"><option value="">全部时效</option><option value="valid">全部有效</option><option value="other">存在待核或缺测</option></select>
+        <form class="row" @submit.prevent="search">
+          <label class="search"><ico n="search"/><input type="search" v-model="filter" aria-label="设备筛选" maxlength="64" placeholder="名称或编号"></label>
+          <button class="primary">查询</button><button type="button" class="secondary" @click="filter='';status='';search()">重置</button>
+        </form>
+        <button class="secondary" @click="list=!list">{{list?'卡片':'列表'}}</button>
+      </div>
+      <div v-else class="bar toolbar">
+        <button v-if="records" @click="records=undefined">返回详情</button>
+        <button v-else @click="home(list)">返回首页</button>
+        <strong>{{detail?.name}} · {{selected}}</strong>
+        <span v-if="detail">{{detail.busId}} / 从站 {{detail.slaveAddr}}</span>
+        <template v-if="detail&&!records">
+          <button v-for="no in loops(detail)" :key="no" :class="{active:loop===no}" @click="loop=no">{{no}} 路</button>
+          <span v-if="current">{{detail.loopLocations[loop] || '位置未配置'}}</span>
+          <span class="spacer"></span><button @click="records='frames'">原帧核对</button>
+        </template>
+      </div>
+      <Records v-if="records" :device="selected" :target="records" :server-offset="station.serverTime-syncedAt"/>
+      <div v-else-if="!devices.length" class="box empty">{{busy?'正在读取站端数据…':error?'未取得设备快照':keyword?'无匹配设备':'本站暂无设备'}}</div>
+      <template v-else-if="detail">
+        <div class="detail-layout">
+          <div class="detail-data">
+            <section class="panel" v-for="b in detail.blocks" :key="b.block" :data-block="b.block">
+              <div class="bar">
+                <h3>{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
+                <span>{{b.reason}}　{{time(b.reading.receivedAt)}}</span>
+                <span>最近通信 {{b.lastResult || '—'}} · 线路 {{b.line.task}} / {{b.line.storage}}</span>
+                <span class="spacer"></span>{{b.reading.ruleVersion}}
+              </div>
+              <p>批次 {{b.reading.sampleId || '—'}}　请求 {{b.reading.requestId || '—'}}</p>
+              <table>
+                <thead><tr><th>指标</th><th>原始字</th>
+                  <template v-if="b.block==='C72'"><th>旧版值</th><th>协议对照</th><th>回路配置</th></template>
+                  <th v-else>{{current ? '十六进制' : '读数'}}</th>
+                  <th>依据</th><th>查询</th></tr></thead>
+                <tbody><tr v-for="p in b.reading.points.filter(p=>!p.scopeNo || p.scopeNo===loop)" :key="p.metric" :data-metric="p.metric">
+                  <td>{{labels[p.metric] || p.metric}}</td><td>{{p.raw ?? '—'}}</td>
+                  <template v-if="b.block==='C72'"><td>{{p.legacyValue ?? '—'}} {{p.legacyUnit}}</td><td>{{p.protocolValue ?? '—'}}</td><td>{{p.enabled ? '启用' : '停用'}}</td></template>
+                  <td v-else>{{p.hex ?? p.value ?? '—'}} {{p.unit}}</td>
+                  <td>{{p.source}}</td>
+                  <td><button :data-history="p.metric" @click="records={block:b.block,point:p}">历史</button></td>
+                </tr></tbody>
+              </table>
+            </section>
+          </div>
+          <aside><LivePanel v-if="active" :device="detail" :target="active" @history="historyForFocus"/>
+            <section class="box info"><h2>终端信息</h2>
+              <p>站点　{{station.name}}</p><p>模块　{{labels[module]}}</p>
+              <p>总线　{{detail.busId}}　/　从站 {{detail.slaveAddr}}</p>
+              <p>MQTT　{{station.brokerState==='SUBSCRIBED'?'已订阅':'离线'}}</p>
+              <p>存储　{{station.storageState}}</p>
+            </section>
+          </aside>
+        </div>
+      </template>
+      <div v-else-if="!shown.length" class="box empty">本页无匹配时效的设备　<button class="link" @click="status=''">清除筛选</button></div>
+      <div v-else-if="list" class="box ledger">
+        <table><thead><tr><th>设备名称</th><th>编号</th><th>总线 / 从站</th><th>采集时效</th><th>操作</th></tr></thead>
+          <tbody><tr v-for="d in shown" :key="d.deviceId" :class="{picked:d===focus}" @click="selectCard(d)">
+            <td>{{d.name}}</td><td>{{d.deviceId}}</td><td>{{d.busId}} / {{d.slaveAddr}}</td>
+            <td><div v-for="b in d.blocks" :class="b.freshness">{{b.block}} · {{labels[b.freshness]}}</div></td>
+            <td><button class="link" @click.stop="openDevice(d.deviceId)">详情 ›</button></td>
           </tr></tbody>
         </table>
-      </section>
-    </template>
-    <div v-else :class="current ? 'currents' : 'smokes'">
-      <section v-for="d in devices" :key="d.deviceId" class="panel" :data-id="d.deviceId">
-        <button class="device-heading" @click="openDevice(d.deviceId)">
-          <img v-if="!current" src="../../assets/765.png" alt="">
-          <strong>{{d.name}} · {{d.deviceId}}</strong><span class="spacer"></span>详情 ›
+      </div>
+      <div v-else class="deck" :class="{currents:current,solo:shown.length===1}">
+        <article class="sensor" v-for="d in shown" :key="d.deviceId" :data-id="d.deviceId"
+          :class="{selected:d===focus}" @click="selectCard(d)" @dblclick="openDevice(d.deviceId)">
+          <div class="row"><strong :title="d.name">{{d.name}}</strong><span class="fill"></span>
+            <button class="device-heading link" @click.stop="openDevice(d.deviceId)">详情 <ico n="right"/></button>
+          </div>
+          <div class="code">{{d.deviceId}}　·　{{d.busId}} / 从站 {{d.slaveAddr}}</div>
+          <section v-for="b in d.blocks" :key="b.block" class="block">
+            <div class="row stamp"><span>{{b.block}}</span><span class="state" :class="b.freshness" :title="b.reason||''">
+              <i class="dot"></i>{{labels[b.freshness]}}</span>
+              <span class="fill"></span><small :title="time(b.reading.receivedAt)">{{time(b.reading.receivedAt).slice(11,19)||'—'}}</small>
+            </div>
+            <div v-if="b.block==='C72'" class="loops">
+              <button v-for="no in loops(d)" :key="no" class="loop-tile circuit" :class="{selected:d===focus&&no===loop}"
+                @click.stop="openDevice(d.deviceId,no)" @focus="selectCard(d,no)" @mouseenter="selectCard(d,no)">
+                <span>{{no}} 路 {{leakage(d,no)?.enabled===false?'· 停用':''}}</span>
+                <b>{{leakage(d,no)?.raw??'—'}}</b><small>{{d.loopLocations[no]||'位置未配置'}}</small>
+              </button>
+            </div>
+            <div v-else class="values" :class="{major:b.block==='S01'}">
+              <div v-for="p in b.reading.points" :key="p.metric">
+                <small><ico :n="({temperature:'temp',humidity:'water',voltage:'bolt'} as Record<string,string>)[p.metric]||'chart'"/>{{labels[p.metric]||p.metric}}</small>
+                <div><b>{{p.hex??p.value??'—'}}</b> {{p.unit}}</div>
+              </div>
+            </div>
+            <small class="reason" v-if="b.reason">{{b.reason==='OFFLINE'?'通信离线':b.reason}}</small>
+          </section>
+        </article>
+      </div>
+      <div v-if="!selected" class="row pager">
+        <small>本页 {{shown.length}} / {{devices.length}} 台</small><span class="fill"></span>
+        <button :disabled="cursors.length===1" @click="cursors.pop();reload()">上一页</button>
+        <span>第 {{cursors.length}} 页</span>
+        <button :disabled="!next" @click="next&&cursors.push(next);reload()">下一页</button>
+      </div>
+    </section>
+    <aside v-if="!selected">
+      <LivePanel v-if="focus&&active" :device="focus" :target="active" @history="historyForFocus"/>
+      <section v-else class="box"><h2>实时趋势</h2><p class="muted">暂无可显示的指标</p></section>
+      <section class="box alarms"><div class="row"><h2>采集动态</h2><span class="fill"></span><small>最近区块</small></div>
+        <button class="event" v-for="{d,b} in entries.slice(0,3)" :key="d.deviceId+b.block" @click="openDevice(d.deviceId)">
+          <span class="badge" :class="b.freshness==='FRESH'?'green':'gold'"><ico :n="b.freshness==='FRESH'?'online':'warning'"/></span>
+          <div><b>{{d.name}}</b><small>{{b.block}} · {{b.lastResult==='COMMITTED'?'已入库':b.lastResult||'等待通信'}}</small></div>
+          <span class="fill"></span><div class="right"><time>{{time(b.reading.receivedAt).slice(11,19)||'—'}}</time>
+            <small>{{labels[b.freshness]}}</small></div>
         </button>
-        <template v-for="b in d.blocks" :key="b.block">
-          <div class="bar block-summary">
-            {{b.block}} <b :class="b.freshness">{{labels[b.freshness]}}</b>
-            <span>{{b.reason}}</span><time>{{time(b.reading.receivedAt)}}</time>
-          </div>
-          <div v-if="!current" class="values">
-            <span v-for="p in b.reading.points" :key="p.metric">{{labels[p.metric]}} <b>{{p.value ?? '—'}}</b> {{p.unit}}</span>
-          </div>
-          <div v-else-if="b.block==='C72'" class="loop-row">
-            <button v-for="no in loops(d)" :key="no" class="loop-tile" @click="openDevice(d.deviceId,no)">
-              {{no}} 路 {{leakage(d,no)?.enabled === false ? '· 停用' : ''}}
-              <strong>{{leakage(d,no)?.raw ?? '—'}}</strong>
-              <small>{{d.loopLocations[no] || '位置未配置'}}</small>
-            </button>
-          </div>
-          <div v-else class="values"><span v-for="p in b.reading.points" :key="p.metric">{{labels[p.metric]}} {{p.hex ?? '—'}}</span></div>
-        </template>
+        <p v-if="!entries.length" class="muted">暂无区块信息</p>
       </section>
-    </div>
-    <p v-if="!records" class="note">{{current ? '回路卡片显示总泄漏电流原始字。倍率、单位及设备状态位含义待核。' : '告警、故障和电源状态尚未采集。'}} 时效按区块独立判定。</p>
+    </aside>
   </div>
+  <footer class="wrap">
+    <span>{{current?'总泄漏电流显示原始字，倍率、单位及状态位待核。':'告警、故障和电源状态尚未采集。'}}时效按区块独立判定。</span>
+    <span>站点快照 {{time(station.serverTime).slice(0,19)}} (UTC+8)</span>
+    <div class="row" v-if="!records">
+      <select aria-label="刷新间隔" v-model.number="interval"><option v-for="n in [1,2,5,10,30]" :key="n" :value="n">{{n}} 秒</option></select>
+      <button id="refresh" class="link" :disabled="busy" @click="refresh"><ico n="refresh"/>{{error?'重试':'刷新'}}</button>
+    </div>
+  </footer>
 </main>
+</div>
 </template>

@@ -13,6 +13,7 @@
     <version>0.1.0</version>
     <properties>
         <java.version>21</java.version>
+        <prototype.exclude>static/**</prototype.exclude>
         <vue.dir>${project.basedir}/../frontend/node_modules/vue</vue.dir>
         <mysql.version>8.4.0</mysql.version>
     </properties>
@@ -44,7 +45,7 @@
         </dependency>
     </dependencies>
     <build>
-        <!-- 站端只构建联网入口。原型核对页继续使用本地 Vue 发行版。 -->
+        <!-- 常规构建只发布联网入口。旧原型仅供指定的历史回归使用。 -->
         <resources>
             <resource>
                 <directory>${project.build.directory}/station-ui</directory>
@@ -52,6 +53,7 @@
             </resource>
             <resource>
                 <directory>src/main/resources</directory>
+                <excludes><exclude>${prototype.exclude}</exclude></excludes>
             </resource>
             <resource>
                 <directory>${vue.dir}</directory>
@@ -83,8 +85,13 @@
                                 <arg value="${project.build.directory}/station-ui"/>
                                 <arg value="--emptyOutDir"/>
                             </exec>
-                            <!-- 仅清理上次 Vite 生成的哈希资源，防止增量构建将旧脚本带入 JAR。 -->
+                            <!-- 仅清理构建目录中的旧静态产物，防止增量打包混入历史页面。 -->
                             <delete dir="${project.build.outputDirectory}/static/assets"/>
+                            <delete dir="${project.build.outputDirectory}/static/monitor"/>
+                            <delete>
+                                <fileset dir="${project.build.outputDirectory}/static" erroronmissingdir="false"
+                                    includes="current.html,smoke.html,prototype.html,current.js,smoke.js,station.js,monitor.js,station.css"/>
+                            </delete>
                         </target></configuration>
                     </execution>
                     <execution>
@@ -123,4 +130,10 @@
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <profile>
+            <id>legacy-audit</id>
+            <properties><prototype.exclude>static/unused</prototype.exclude></properties>
+        </profile>
+    </profiles>
 </project>

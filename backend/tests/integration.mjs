@@ -69,6 +69,16 @@ async function check() {
     return
   }
   assert.equal(await page.locator('.FRESH').count(),0)
+  // 核对新版入口与真实采集点，浏览器时区故意与站端不同。
+  await page.waitForSelector('.live circle')
+  await click('设备台账')
+  assert.match(await page.innerText('.ledger'),/S-A/)
+  await click('实时监测')
+  await click('历史报表')
+  await page.waitForSelector('#records tbody td')
+  assert.match(await page.innerText('#records h3'),/热释离子数/)
+  await click('实时监测')
+  await page.waitForSelector('[data-id]')
   assert.match(await page.innerText('[data-id="S-A"]'),/-3\.25/)
   assert.equal(await page.locator('.values b').first().innerText(),'0')
   await page.fill('[aria-label="设备筛选"]','missing')
@@ -97,6 +107,11 @@ async function check() {
   await click('返回首页')
   await click('剩余电流')
   await page.waitForSelector('.loop-tile')
+  await page.waitForSelector('.live circle')
+  for (const [width,height] of [[1440,900],[1920,1080],[1280,720]]) {
+    await page.setViewportSize({width,height})
+    assert.ok(await page.locator('.deck').evaluate(el=>el.scrollHeight<=el.clientHeight+1 && document.documentElement.scrollWidth<=innerWidth),'单台设备卡片超出可见区域')
+  }
   await page.screenshot({path:'target/online-current.png'})
   assert.equal(await page.locator('.loop-tile').count(),6)
   await page.locator('.loop-tile').last().click()

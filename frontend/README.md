@@ -2,6 +2,13 @@
 
 浏览器根路径和 Electron 默认打开只读监测页，接口位于 `/api/v1`。登录后按站点启用的模块展示极早期和剩余电流，`/#current` 可优先打开电流模块。启动本机临时站见 [前后端联调](../README.md)。独立演示保留在 Vite 的 `/vue.html`。
 
+## 界面基准
+
+两种运行方式共用 [站点标识](src/Brand.vue)、[站点插图](src/Substation.vue)、[图标](src/visuals.js)、[深蓝主题布局](src/dashboard.css) 和 [适配样式](src/full.css)。后续界面按 firestation_lt_demo 的导航、站点摘要、监测卡片、趋势和侧栏布局扩展。运行时无需访问外部 Demo 目录。
+
+- [联网首页](src/monitor/Dashboard.vue) 仅接入后端已有的会话、设备、快照、历史与原帧接口。页头数字统计本页全部快照，时效筛选只过滤当前页的显示结果。选中设备或回路后，[趋势](src/monitor/LivePanel.vue) 在最近采集时刻之前的 10、30 或 60 分钟内显示最多 20 个实际采集点。总泄漏电流使用原始字。缺测不会补零。
+- [独立演示首页](src/Dashboard.vue) 还可预览告警、参数、平面图和系统管理。单击卡片或回路联动右侧趋势，双击进入详情。演示保留原项目的权限边界与存储键。演示数据、模拟登录和本地操作不会打入站端 JAR。
+
 ## 启动和测试
 
 在 `frontend` 目录运行。新环境先执行 `npm ci`，首次安装 Electron 需要下载当前平台的运行文件。已安装依赖并构建的 Windows 工作区可以双击 [启动新版.cmd](启动新版.cmd) 打开桌面端。
@@ -40,7 +47,7 @@
 
 ## 代码入口
 
-- [main.ts](src/main.ts) 注册 Vue 3 和 Pinia，载入 Element Plus 样式、四份页面样式及主题。组件直接从 Element Plus 导入。
+- [main.ts](src/main.ts) 注册 Vue 3 和 Pinia，载入 Element Plus 样式、详情、报表、后台样式及共享主题。组件直接从 Element Plus 导入。
 - [App.vue](src/App.vue) 与 [store.ts](src/store.ts) 负责首页、页面切换、登录和角色分流。[station.ts](src/station.ts) 定义数据模型与模拟数据源。
 - [Detail.vue](src/Detail.vue)、[Parameters.vue](src/Parameters.vue) 和 [Trend.vue](src/Trend.vue) 负责详情、设备参数和 ECharts 趋势。
 - [Admin.vue](src/Admin.vue)、[StationTools.vue](src/StationTools.vue)、[IoPanel.vue](src/IoPanel.vue) 和 [DeviceMedia.vue](src/DeviceMedia.vue) 负责后台配置。

@@ -1,10 +1,14 @@
 import {createApp} from 'vue'
 import {createPinia} from 'pinia'
 import 'element-plus/dist/index.css'
-import '../main.css'
 import '../detail.css'
 import '../records.css'
 import '../admin.css'
 import './theme.css'
+import './dashboard.css'
+import './full.css'
 import App from './App.vue'
-createApp(App).use(createPinia()).mount('#app')
+import {register} from './visuals'
+const app=createApp(App).use(createPinia())
+register(app)
+app.mount('#app')

@@ -100,7 +100,7 @@ else load()
     <template v-if="target">
       {{target.block}} {{target.point.scopeNo ? target.point.scopeNo+' 路' : ''}} · {{raw ? '原始字' : target.point.unit}}
       <span class="spacer"></span>
-      <button @click="recent(1)">近 1 小时</button><button @click="recent(24)">近 24 小时</button>
+      <button v-for="h in [1,6,12,24]" :key="h" @click="recent(h)">近 {{h}} 小时</button>
       <button :disabled="!rows.length" @click="exportPage">导出本页 CSV</button>
     </template>
   </div>

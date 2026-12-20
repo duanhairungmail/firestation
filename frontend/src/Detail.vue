@@ -51,7 +51,7 @@ async function control(action:string){
  const ok=await s.save(action,d.name,station=>{
   const device=station.devices.find(item=>item.id===d.id)!
   if(action.includes('消音'))device.muted=!device.muted
-  if(action==='复位'){device.status='正常';device.smoke=Math.min(30,device.smoke);device.muted=false}
+  if(action==='复位'){for(const e of station.alarms)if(e.deviceId===device.id)e.active=false;device.status='正常';device.smoke=Math.min(30,device.smoke);device.muted=false}
  })
  if(!ok)return
  if(action==='复位')reset()
@@ -71,9 +71,9 @@ async function control(action:string){
 <div class="dd-loop"><button v-for="n in 6" :key="n" :class="{active:n===s.loop}" @click="s.loop=n">{{n}}</button></div>
 <div class="dd-meta"><div>回路名称　{{line.name||'回路 '+s.loop}}</div><div>起点　{{line.start||d.location}}</div><div>型号　{{line.model||'—'}}</div><div>终点　{{line.end||'回路 '+s.loop}}</div><div>规格　{{line.spec||'—'}}</div><button class="dd-btn" @click="s.guard('回路设置',loopTarget,edit)">回路设置</button></div>
 </template>
-<section v-else class="dd-box"><div class="dd-over"><div>设备总览<strong>{{off?'--':d.smoke}}</strong>万颗/cc</div><div>设备状态<b :style="{color:d.status==='正常'?'#00e296':'#ff7785'}">{{d.status}}</b></div><div>通讯状态<b>{{off?'异常':'正常'}}</b></div><div>消音状态<b>{{d.muted?'开启':'关闭'}}</b></div></div></section>
+<section v-else class="dd-box"><div class="dd-over"><div>设备总览<strong>{{off?'--':d.smoke}}</strong>万颗/cc</div><div>设备状态<b>{{off?'未知':d.status==='故障'?'故障':'正常'}}</b></div><div>报警状态<b :style="{color:d.status==='正常'?'#00e296':'#ff7785'}">{{off?'未知':d.status==='故障'?'—':d.status}}</b></div><div>通讯状态<b>{{off?'异常':'正常'}}</b></div><div>消音状态<b>{{d.muted?'开启':'关闭'}}</b></div></div></section>
 <div :class="s.current?'dd-live':'chart-slot'">
-<section v-if="s.current" class="dd-box"><div class="dd-title">实时数据</div><div class="dd-meter"><div v-for="(v,i) in values" :key="i"><label><b>I</b><sub>{{['0','R',150,250,350,450][i]}}</sub></label><span :style="{color:i<2&&line.status!=='正常'?'#ff7785':'var(--dd-good)'}">{{off?'--':v.toFixed(2)+' mA'}}</span></div></div><div class="dd-device"></div></section>
+<section v-if="s.current" class="dd-box"><div class="dd-title">实时数据</div><div class="dd-meter"><div v-for="(v,i) in values" :key="i"><label><b>I</b><sub>{{['0','R',150,250,350,450][i]}}</sub></label><span :style="{color:i<2&&line.status!=='正常'?'#ff7785':'var(--dd-good)'}">{{off?'--':v.toFixed(2)+' mA'}}</span></div></div><div class="loop-indicators"><strong>六回路状态</strong><div><button v-for="l in d.loops" :title="l.name||'第 '+l.no+' 路'" @click="s.loop=l.no" :class="{lit:l.no===s.loop}"><i :class="off?'lost':l.status==='正常'?'ok':l.status==='故障'?'bad':'warn'"></i>{{l.no}}</button></div><small>{{off?'离线':'本路 · '+line.status}}　功率因数 {{off?'—':line.pf.toFixed(2)}}</small><small>基波 {{off?'—':line.waves[0].toFixed(2)+' mA'}}</small></div></section>
 <section class="dd-box"><div class="dd-title">{{s.current?'剩余电流检测曲线图':'热释离子曲线'}}<button class="dd-btn" @click="s.records=RecordTab.history">历史数据</button></div>
 <Trend v-if="!off" :key="s.loop" :rows="rows" :labels="labels" :unit="s.current?'mA':'万颗/cc'"/><div v-else class="dd-blank">设备离线</div></section>
 </div></div>
@@ -82,7 +82,7 @@ async function control(action:string){
 <div class="dd-wide">设备名称　{{d.name}}</div><div class="dd-wide">安装位置　{{d.location}}</div>
 <template v-for="(v,i) in d.voltage" :key="i"><div>{{'ABC'[i]}}相电压　<span class="dd-data">{{off?'--':v.toFixed(1)+' V'}}</span></div><div>{{['通讯状态','环境温度','环境湿度'][i]}}　{{off?'--':['正常',d.temp+' ℃',d.humidity+' %'][i]}}</div></template>
 <div v-for="n in 2" :key="'out'+n">干接点输出{{n}}　<span class="dd-data">{{off?'--':d.outputs?.[n-1]?'开':'关'}}</span></div></div></section>
-<section v-else class="dd-box"><div class="dd-actions"><button v-for="action in [d.muted?'取消消音':'消音','复位','自检']" :key="action" @click="s.guard(action,d.name,()=>control(action))">{{action}}</button></div></section>
+<section v-else class="dd-box"><div class="dd-actions" title="仅模拟操作，不发送设备指令"><button v-for="action in [d.muted?'取消消音':'消音','复位','自检']" :key="action" @click="s.guard(action,d.name,()=>control(action))">{{action}}</button></div></section>
 <section class="dd-box"><div class="dd-title">报警信息<button @click="s.records=RecordTab.alarms">全部 ›</button></div><div class="dd-events"><article v-for="a in events" :key="a.time"><span class="dd-alert">{{a.type}}　{{a.text}}</span><div>{{a.time}}<span v-if="a.confirmed">已确认</span><button v-else @click="s.confirmAlarm(a)">确认</button></div></article><div v-if="!events.length" class="dd-blank">无报警</div></div></section>
 <button v-if="s.current" class="dd-btn" @click="s.guard('设备参数',d.name,()=>settingsOpen=true)">设备设置</button>
 <section v-else class="dd-box"><div class="dd-title">设备故障</div><div class="dd-blank">{{off?'极早期预警装置通讯异常':d.status==='故障'?'设备故障':'无故障'}}</div></section>

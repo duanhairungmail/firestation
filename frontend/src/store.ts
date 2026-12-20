@@ -26,6 +26,7 @@ async function askConfirmation(message:string){
 }
 
 export const useStation=defineStore('station',()=>{
+ const statsCard=ref(0),reportDevice=ref<number>(),onlyPending=ref(false),onlyActive=ref(false)
  const role=ref<Role>(),authenticated=computed(()=>role.value!==undefined)
  const canWrite=computed(()=>authenticated.value&&role.value==='admin')
  const active=ref<{mode:Mode;data:Station;raw:string}>()
@@ -94,8 +95,8 @@ export const useStation=defineStore('station',()=>{
   return true
  }
 
- function home(){view.value='home';records.value=RecordTab.closed;selected.value=undefined}
- function detail(d:Device,n=1){selected.value=d.id;loop.value=n;records.value=RecordTab.closed;view.value='detail'}
+ function home(){reportDevice.value=undefined;onlyPending.value=onlyActive.value=false;view.value='home';records.value=RecordTab.closed;selected.value=undefined}
+ function detail(d:Device,n=1){reportDevice.value=undefined;onlyPending.value=onlyActive.value=false;selected.value=d.id;loop.value=n;records.value=RecordTab.closed;view.value='detail'}
  let lastHash=location.hash, navigation=0
  async function load(hash:string,push=false){
   const request=++navigation,target=hashMode(hash)
@@ -156,14 +157,15 @@ export const useStation=defineStore('station',()=>{
   if(index<0||alarm.confirmed)return
   const action='单条告警确认',target='设备 '+alarm.deviceId+' · '+alarm.time+' · '+alarm.type
   guard(action,target,async()=>{
-   if(await save(action,target,draft=>{draft.alarms[index].confirmed=true}))refresh?.()
+   if(!await confirmAction('确认已经知悉这条模拟事件？本操作不复位设备。',action,target))return
+   if(await save(action,target,draft=>{draft.alarms[index].confirmed=true})){refresh?.();ElMessage.success('已确认，设备状态不变')}
   })
  }
  function tick(){
   now.value=new Date()
   if(data.value&&!data.value.paused)mock.tick(data.value,++sample.value)
  }
- return {role,logs,log,logout,mode,data,current,title,view,adminTab,records,page,loop,device,now,sample,login,
+ return {statsCard,reportDevice,onlyPending,onlyActive,role,logs,log,logout,mode,data,current,title,view,adminTab,records,page,loop,device,now,sample,login,
   authenticated,canWrite,save,home,switchMode,navigate,loadError,detail,guard,adminEntry,admin,authorize,cancelLogin,
   confirmAlarm,confirmAction,allowed,tick}
 })
