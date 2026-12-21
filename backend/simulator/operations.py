@@ -62,6 +62,12 @@ def check(db, port, runner):
         api.call("alarms/history?limit=1&limit=2", status=400)
         control("S-A", "CLEAR", status=400)
         control("C-A", "MUTE", status=400)
+        device = dict(stationId="W-SC", revision=0, name="极早期一号", busId="L1", slave=1, location="东区")
+        api.call("devices/S-A", "PUT", device)
+        def position(revision,location,**extra):
+            api.call("devices/C-A/position","PATCH",dict(stationId="W-SC",revision=revision,location=location,**extra))
+        position(1,"电流主柜")
+        position(2,"六路原址",loopNo=6)
         runner.inject("S-A", level=4, faults=0x8004)
         runner.inject("C-A", loops=33, faults=2)
         wait_for(lambda: len(alarms()) == 6 and all(a["occurrences"] >= 2 for a in alarms()))
@@ -70,6 +76,16 @@ def check(db, port, runner):
         assert api.call("alarms/history?limit=2")["data"]["hasMore"]
         assert len(alarms("history", "?offset=2&limit=5")) == 4
         fire = next(a["alarmId"] for a in alarms() if a["type"] == "SMOKE_LEVEL_4")
+        api.call("devices/S-A", "DELETE", dict(stationId="W-SC", revision=3), 409)
+        api.call("devices/S-A", "PUT", device | dict(location="西区", revision=3))
+        loops = api.call("devices/C-A/loops")
+        loops[-1]["enabled"]=False
+        api.call("devices/C-A/loops","PUT",dict(stationId="W-SC",revision=4,loops=loops),409)
+        position(4,"六路新址",loopNo=6)
+        position(5,"新主柜")
+        locations={a["loopNo"]:a["location"] for a in alarms(query="?deviceId=C-A")}
+        assert locations=={0:"电流主柜",1:None,6:"六路原址"},locations
+        assert api.call("alarms/" + fire)["data"]["alarm"]["location"] == "东区"
         path = f"alarms/{fire}/confirm"
         # 发送空 JSON 对象。两次确认必须保留第一次时间。
         first = api.call(path, "POST", {})["data"]
@@ -135,6 +151,10 @@ def check(db, port, runner):
         wait_for(lambda: len(alarms()) == 1 and alarms()[0]["type"] == "FAULT_2")
         assert control("S-A", "TEST_STOP")["outcome"] == "ACKNOWLEDGED"
         wait_for(lambda: not alarms())
+        api.call("devices/S-A", "DELETE", dict(stationId="W-SC", revision=6))
+        assert alarms("history", "?deviceId=S-A")
+        assert api.call("devices/S-A/controls")["data"]["items"]
+        control("S-A", "MUTE", status=404)
         print("PASS 同库重启、历史流水、再次触发、测试控制后独立状态恢复", flush=True)
 
 
@@ -179,7 +199,8 @@ def main():
     runner = DeviceRunner()
     trace = TraceRecorder(TARGET / f"operations-{time.time_ns()}.jsonl")
     print(trace.path, flush=True)
-    with mysql() as (db, sql), broker() as (port, _), Gateway(port, "LIVE", trace, runner=runner) as gw:
+    with mysql() as (db, sql), broker() as (port, _), Gateway(
+            port, "LIVE", trace, runner=runner, allow_missing="--serve" in sys.argv) as gw:
         sql("USE firestation_sim_sc;\n" + (ROOT / 'db/03-line2.sql').read_text(encoding='utf-8'))
         if "--serve" in sys.argv:
             from panel import Panel, tk

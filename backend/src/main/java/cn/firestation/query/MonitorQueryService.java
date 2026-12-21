@@ -13,8 +13,6 @@ import cn.firestation.storage.SampleWriter;
 import cn.firestation.storage.SampleWriter.Batch;
 import cn.firestation.storage.SampleWriter.Filter;
 import org.springframework.http.HttpStatus;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -22,13 +20,11 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** 只读取台账、通信状态和已提交数据。没有刷新设备、发送指令或补写样本的入口。 */
-@Service
 public final class MonitorQueryService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MonitorQueryService.class);
     private final StationCatalog catalog;
     // 固定帧站和交互站都标记为 simulation，客户端需要单独区分操作能力。
-    @Value("${simulation.operations-enabled:false}")
-    private boolean operationsEnabled;
+    private final boolean operationsEnabled;
     private final PollCoordinator coordinator;
     private final SampleWriter writer;
     private final PageTokens tokens = new PageTokens();
@@ -37,16 +33,21 @@ public final class MonitorQueryService {
     private final Map<ReadPlan, Long> expiredSequences = new java.util.concurrent.ConcurrentHashMap<>();
 
     public MonitorQueryService(StationCatalog catalog, PollCoordinator coordinator, SampleWriter writer) {
+        this(catalog, coordinator, writer, false);
+    }
+
+    public MonitorQueryService(StationCatalog catalog, PollCoordinator coordinator, SampleWriter writer, boolean operationsEnabled) {
+        this.operationsEnabled = operationsEnabled;
         this.catalog = catalog;
         this.coordinator = coordinator;
         this.writer = writer;
         // 设备编号在单站内唯一。从站地址只在线路内部唯一，绝不能用它关联跨线记录。
-        byDevice = catalog.plans().stream().collect(Collectors.groupingBy(p -> p.device().id()));
+        byDevice = catalog.allPlans().stream().collect(Collectors.groupingBy(p -> p.device().id()));
     }
 
     public record BlockStatus(String busId, String deviceId, String module, int slave, String block,
                               String profile, List<Integer> loops, String freshSampleId) {}
-    public record StationView(String requestTraceId, long serverTime, String stationId, String name,
+    public record StationView(String requestTraceId, long serverTime, String stationId, String name, long profileRevision, long networkRevision,
                               String mode, String timeZone, boolean simulation, boolean operationsEnabled, String runId,
                               List<String> modules, String brokerState, String storageState,
                               Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines) {}
@@ -55,7 +56,8 @@ public final class MonitorQueryService {
                              List<BlockView> blocks) {}
     public record Latest(String requestTraceId, long serverTime, String deviceId, String name, String module,
                          String busId, int slaveAddr, int expiryMs, List<BlockView> blocks,
-                         Map<Integer, String> loopLocations) {}
+                         Map<Integer, String> loopLocations, String location, String siteAddress,
+                         List<cn.firestation.storage.NetworkStore.Circuit> loops) {}
     public record BlockView(String block, String sampleId, Long receivedAt, String ruleVersion, String brokerState,
                             Long lastAttemptAt, String lastResult, Long lastValidAt, String freshness,
                             Long ageMs, String reason, Reading reading, long remainingMs, PollCoordinator.LineState line) {}
@@ -66,15 +68,14 @@ public final class MonitorQueryService {
         return status.connected() ? "SUBSCRIBED" : "OFFLINE";
     }
 
-    public StationView station(String trace) {
+    public StationView station(String trace, String name, long profileRevision, long networkRevision) {
         var config = catalog.config();
         var status = coordinator.status();
         var plans = catalog.plans().stream().map(p -> new BlockStatus(p.busId(), p.device().id(),
                 p.device().module(), p.device().slave(), p.block().name(), p.device().profile(),
                 p.device().loops(), status.fresh().get(p))).toList();
-        // 版本 2 台账没有站名列，使用唯一站号作显示名。时区已由 SampleStore.verify 核验。
-        // 存储状态表示采集是否暂停。即使故障期间读库失败，站点接口仍能提供暂停线路。
-        return new StationView(trace, System.currentTimeMillis(), config.id(), config.id(), config.mode(),
+        // 站名来自已提交的档案快照。断库时仍能立即提供采集状态和暂停线路。
+        return new StationView(trace, System.currentTimeMillis(), config.id(), name, profileRevision, networkRevision, config.mode(),
                 "Asia/Shanghai", config.simulation(), operationsEnabled, coordinator.runId(), catalog.modules(), broker(status),
                 status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines());
     }
@@ -118,6 +119,7 @@ public final class MonitorQueryService {
     }
 
     public Latest latest(String trace, String id, Integer loop) {
+        if (catalog.disabled().contains(id)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "设备已停用");
         var plans = devicePlans(id);
         var first = plans.getFirst();
         var device = first.device();
@@ -136,7 +138,8 @@ public final class MonitorQueryService {
                 return view(plan, batch == null ? null : batch.sample(), status, now, data);
             }).toList();
             return new Latest(trace, now, id, snapshot.name(), device.module(), first.busId(), device.slave(),
-                    catalog.config().expiryMs(), blocks, snapshot.loopLocations());
+                    catalog.config().expiryMs(), blocks, snapshot.loopLocations(), snapshot.location(),
+                    snapshot.siteAddress(),snapshot.loops());
         });
     }
 

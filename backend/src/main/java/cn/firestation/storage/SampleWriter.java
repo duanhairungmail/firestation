@@ -30,7 +30,8 @@ public interface SampleWriter {
     record DevicePage(List<DeviceName> items, List<Sample> samples, String nextId) {}
     // 位置是当前设备台账的属性。未配置的位置省略，不能用回路序号推断实际地点。
     record Snapshot(String name, List<Batch> batches, Map<Integer, Boolean> settings,
-                    Map<Integer, String> loopLocations) {}
+                    Map<Integer, String> loopLocations, String location, String siteAddress,
+                    List<NetworkStore.Circuit> loops) {}
 
     void verify();
     long maxSequence(String deviceId, String block);

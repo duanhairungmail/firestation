@@ -104,10 +104,19 @@ public final class OperationStore {
                     log(c, event.alarmId, "RECOVER", now, "simulator", batch, raw);
                 }
             }
+            // 新事件保存发生时的位置。后续移动设备不重写原告警，未升级的站库仍可告警。
+            String deviceLocation = null;
+            if (!remaining.isEmpty() && NetworkStore.table(c, "network_change")) {
+                var locations = query(c, """
+                        SELECT location FROM network_change WHERE kind='devices' AND object_id=?
+                        ORDER BY revision DESC LIMIT 1
+                        """, r -> r.getString(1), device.id());
+                if (!locations.isEmpty() && !locations.getFirst().isBlank()) deviceLocation = locations.getFirst();
+            }
             for (Signal signal : remaining) {
                 String key = device.id() + "/" + signal.loop + "/" + signal.type;
                 String id = UUID.randomUUID().toString();
-                String location = null;
+                String location = deviceLocation;
                 if (signal.loop > 0) {
                     var loops = query(c, "SELECT location FROM device_loop WHERE device_id=? AND loop_no=? AND enabled=1",
                             r -> r.getString(1), device.id(), signal.loop);

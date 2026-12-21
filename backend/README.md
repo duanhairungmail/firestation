@@ -4,7 +4,7 @@
 
 JAR 根路径已接入新版 Vue 前端。正式页面按站端能力启用模拟告警与控制。构建需要 Node 和 frontend 的锁定依赖。新版登录、历史、临时站启动和联合测试见 [前后端联调](../README.md)。正式入口为 `/`。默认 JAR 不发布旧的 prototype、smoke 和 current 页面。仅复现历史原型测试时在 Maven 构建命令追加 `-Plegacy-audit`，复现后重新执行默认构建。
 
-这里是单站只读原型。Java 21 进程从固定的站点配置生成读计划，使用独立 MQTT 服务和 MySQL 模拟库。登录、查询和退出都不会触发设备操作。
+Java 21 进程从单站安装配置生成读计划，使用独立 MQTT 服务和 MySQL 模拟库。站点档案独立保存，登录、查询、编辑档案和退出都不会触发设备操作。
 
 - [阶段 08 前端只读原型与集成测试验收](../../firestation_Base/后端验收与测试/08-前端只读原型与集成测试验收-验收与测试报告.md)
 - [阶段 07 实时数据、历史数据与查询接口验收](../../firestation_Base/后端验收与测试/07-实时数据、历史数据与查询接口-验收与测试报告.md)
@@ -62,13 +62,87 @@ USE firestation_sim_sc;
 SET NAMES utf8mb4;
 SOURCE db/mysql/02.sql
 SOURCE db/02-seed.sql
+SOURCE db/05-station-profile.sql
+SOURCE db/06-network.sql
+SOURCE db/07-loop-profile.sql
 ```
 
 ```powershell
 & "$env:JAVA_HOME/bin/java.exe" -jar target/firestation-0.1.0.jar --spring.profiles.active=w-sc
 ```
 
-### 阶段 08 统一只读页面
+### 站点档案
+
+临时站由 [lab.py](simulator/lab.py) 初始化。已有库升级时，在选定的站库单独执行一次 [05-station-profile.sql](db/05-station-profile.sql)，给对应运行账号授予该表的 SELECT、INSERT 权限，保留安装表只读权限。以 MySQL 双模块站为例，按实际库名和账号替换下列值。
+
+```sql
+USE firestation_sim_sc;
+SOURCE db/05-station-profile.sql
+GRANT SELECT, INSERT ON firestation_sim_sc.station_profile TO 'station_sc'@'localhost';
+```
+
+运行进程不会自动建表。启动时加载最新版本，尚未升级时使用站号显示，管理页提示档案不可用。每个站库使用一个站端进程，按站号和版本追加快照，记录时间、admin 账号及请求号。临时库释放时也会释放档案。
+
+- 登录后 `GET /api/v1/station/profile` 返回 stationId、revision、fields、updatedAt 和 updatedBy。首次读取版本为 0。请求号和服务端时间取响应头。
+- `PUT /api/v1/station/profile` 只提交原 stationId、原 revision 和完整 fields。name、code 必填，address、server、mqtt、user 未配置时传空字符串。平台地址可用主机和端口，服务器支持 HTTP(S)，MQTT 支持 tcp、ssl、mqtt、mqtts、ws、wss。禁止附带认证信息、查询串或片段。保存成功返回新版本，409 时重新读取并核对差异，503 时保留草稿并核实写入结果。
+- 运行 `python -B -X utf8 tests/integration.py` 可验证网页与桌面端同步、重启、并发写入、站点隔离和档案故障。已用 MySQL 测试，openGauss 待验证。
+
+### 通信档案
+
+临时站自动创建 [06-network.sql](db/06-network.sql)。已有 MySQL 模拟库先备份并停站，核对站号及原始安装绑定，再在目标库执行一次建表和授权。新库若已执行上面的建表命令，只需追加授权。运行账号的其他权限见 [lab.py](simulator/lab.py) 中的 `_runtime_grants`。
+
+```sql
+USE firestation_sim_sc;
+SOURCE db/06-network.sql
+GRANT SELECT, INSERT ON firestation_sim_sc.network_change TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (gate_key,up_topic,down_topic), DELETE ON firestation_sim_sc.gateway TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (gateway_id,port_no,timeout_ms,guard_ms), DELETE ON firestation_sim_sc.bus TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (bus_id,slave_addr,name), DELETE ON firestation_sim_sc.device TO 'station_sc'@'localhost';
+```
+
+单库由一个站端进程独占。首次编辑前核对安装文件与物理表，之后启动时从物理表和最新档案重建两类设备的计划，安装文件仍限定站号、模块和 Broker。请勿直接改表或清空修订。未升级的原始库可沿用原采集计划，管理接口需要新表。已验证本机 MySQL，openGauss 待验证。
+
+管理员登录后使用以下 `/api/v1` 接口。请求追踪号在响应头。配置写入与审计记录在同一事务内，写成功返回完整清单。保存前等待在途请求结束，变更采集计划时重建 MQTT 会话，经过隔离期后再轮询。
+
+首页先读取 GET /station，将 networkRevision 作为 `X-Network-Revision` 请求头传给本轮 GET /devices 与 GET /devices/{id}/latest。站端在同一个读锁内核对版本并查询，旧版返回 409 NETWORK_CONFLICT，格式错误返回 400。页面收到版本冲突后丢弃本轮清单、快照和游标，重新取得站点计划。其他客户端可省略此请求头。写入继续用请求体的 stationId 和 revision。
+
+| 路径 | 用途 |
+| --- | --- |
+| GET /network | 返回 stationId、revision、默认计时和三个档案列表，包含停用设备。GET /station 的 networkRevision 用于检查是否需要重载 |
+| GET /gateways、/buses | 查询网关或线路。网关、线路和设备均支持 GET /集合名/{id} |
+| POST /gateways、/buses、/devices | 新增，JSON 包含 stationId、revision、id、name 和对应配置字段 |
+| PUT /集合名/{id} | 完整替换可编辑字段，编号不可改。省略选填资料会清空，省略 enabled 默认为启用 |
+| DELETE /集合名/{id} | JSON 仅含 stationId 和 revision。网关、线路有引用时拒绝。已有历史的设备改为停用，活动告警阻止停用 |
+
+网关使用 key，限 `sim-` 后接 1～24 个小写字母、数字或短横线。上下行分别为 `firetopic/{key}/up` 和 `firetopic/{key}/down`，当前不支持一个主题匹配多条串口线路。线路使用 gatewayId、port、timeoutMs、guardMs。极早期设备使用 busId 和 slave，选填 enabled、location、manufacturer、model、owner、phone、siteAddress、remarks、sort。采集固定为 SMOKE-V15-R1，禁止上传原帧或修改 Broker。配置版本过期、物理归属冲突或在途请求未结束均返回 409，核对最新状态后再提交。
+
+### 六回路和文字位置
+
+临时站自动创建 [07-loop-profile.sql](db/07-loop-profile.sql)。已有 MySQL 模拟库先备份并停站，完成上面的 06 升级后执行下列 SQL。新建库已经建表时只执行授权。单模块站按实际库名和账号替换。
+
+```sql
+USE firestation_sim_sc;
+SOURCE db/07-loop-profile.sql
+GRANT SELECT, INSERT ON firestation_sim_sc.loop_profile TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.device_loop TO 'station_sc'@'localhost';
+```
+
+沿用管理员会话和 `/api/v1`。新增设备传 `module: "current"`，其余整机字段同极早期，省略 module 的新增请求沿用极早期。已有设备不能换模块。剩余电流按 SIM-C6、CURRENT-RAW-R1 读取 C72 和 C00，资料中的型号只供登记。省略 loops 时新增自动初始化六路，整机编辑保留原六路。
+
+| 接口 | 操作 |
+| --- | --- |
+| GET /devices/{id}/loops | 读取本机 1～6 路。在路径后追加 /3 可只读第 3 路 |
+| GET /current/loops | 包含停用档案。可选 deviceId 和 location，按设备编号和回路位置片段筛选 |
+| PUT /devices/{id}/loops | JSON 携带 stationId、revision 及完整 loops 数组。每项包含整数 loopNo、布尔 enabled 和字符串 alias、location、startPoint、endPoint、model、specification。编号须恰好覆盖 1～6，顺序不限 |
+| PATCH /devices/{id}/position | JSON 携带 stationId、revision、location。整机可另传 siteAddress，省略则保留原地址。单路另传 loopNo，不能同时传 siteAddress。空字符串清除对应字段 |
+
+比如 `PATCH /api/v1/devices/C-A/position` 提交 `{"stationId":"W-SC","revision":3,"loopNo":3,"location":"三层东柜"}`。站号和版本取自当前 GET /network。整机位置和地址各限 100 字，单路位置 128 字，别名及线缆型号各 64 字，起点、终点、规格各 100 字。修改与审计共用配置版本。每次电流档案提交都把对应六路追加到 loop_profile，整机物理删除仍保留审计。设备 createdRevision 可区分同号重建，初始安装设备为 0。
+
+使用 `python -B -X utf8 tests/network.py` 检查跨线路同址采集、六路一致性、资料回滚、位置清除、历史与重启。浏览器及 Electron 回归使用 `python -B -X utf8 tests/integration.py`。使用 `python -B -X utf8 tests/connected.py` 单独复现独立 EMQX 在线配置、分页和导出对账，先把 PYTHONPATH 设为 target/py03。
+
+需要保留已运行的默认站时，可用 Maven 参数 `-Psimulation-check` 构建 target/firestation-check.jar，并在单项测试进程中设置 `FIRE_SIM_CHECK=1`。历史原型回归使用 `-Psimulation-check,legacy-audit`。测试完毕清除该变量。正式入口组合测试 tests/simulation.py 始终检查默认 JAR。
+
+### 阶段 08 统一监测页面
 
 启动后打开 [站端监测页](http://127.0.0.1:18080/)，使用 admin 和本次配置的管理员口令。登录后从站点接口加载模块，按名称或编号筛选设备。列表、详情默认 2 秒刷新，可选 1、2、5、10 或 30 秒。查询失败时保留带时间的旧值并停止刷新。恢复后点“重试”。
 
@@ -76,7 +150,7 @@ SOURCE db/02-seed.sql
 
 列表和详情的每个区块都带 `remainingMs` 与 `line`。页面从请求发起时保守计时，到期或转入后台后撤销“有效”，保留原值与采集时间，收到新证明后才能恢复。缺少单调计时且墙钟异常时返回 `CLOCK_ANOMALY` 和空年龄。工程量历史先按整批分页、核对原帧与明细，最后按回路和指标裁剪。
 
-- 详情按区块核对规则、原始字和 sampleId。电流表点回路号后展开对照栏，设备级状态字始终单列。latest 新增 loopLocations，按回路号提供查询时的台账位置，空位置不猜测。
+- 详情按区块核对规则、原始字和 sampleId。电流表点回路号后展开对照栏，设备级状态字始终单列。latest 返回整机 location、siteAddress 和 loops 资料，保留按回路号索引的 loopLocations。空位置不猜测。
 - 从测点打开历史。站点时间为 UTC+8，查询含起点、不含终点。每页样本按采集时间倒序，趋势为本页正序散点。切换条件后重新取首页，历史不定时轮询。
 - 阶段 08 复现需要与 05 相同的 Chrome、Node、playwright-core 和本地隔离环境。执行下方命令，结果在 target/b08-年月日-时分秒。分组重跑可在命令尾追加 single、B01、S01、B02、C02、B05、S05、C05、B06、dual、B08、S08、C08、Q1、Q3、Q12、Qmix。B02 组包含 B03、B04。B06 的等长计划另见 Maven verify 中 RequestSlotTest 的 T04，正式下行仍限四块。
 
@@ -92,7 +166,7 @@ python -X utf8 tests/b08.py
 | --- | --- |
 | POST /session | JSON 正文传 account 和 password。成功返回 204，后续请求携带会话 Cookie |
 | DELETE /session | 注销当前登录会话，返回 204 |
-| GET /station | name 沿用站号，timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅。pausedBuses 包含尚未关闭存储缺口的线路，lines 按线路返回任务状态、进度时间、退出原因及存储状态 |
+| GET /station | name 和 profileRevision 取已提交档案快照，初始名称为站号。timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅。pausedBuses 包含尚未关闭存储缺口的线路，lines 按线路返回任务状态、进度时间、退出原因及存储状态 |
 | GET /devices | 可传 module（smoke 或 current）、keyword（编号或名称的字面子串）、cursor、limit。按设备编号升序，附区块时效摘要 |
 | GET /devices/{id}/latest | 每块独立的时效、通信记录和 reading。可传 loopNo=1～6 筛选 C72，C00 保留设备级两字 |
 | GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit。例如 `/api/v1/devices/S-A/history?block=S14&metric=temperature` |

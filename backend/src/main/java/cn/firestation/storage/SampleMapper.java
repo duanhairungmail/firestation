@@ -33,6 +33,10 @@ interface SampleMapper {
     @Select("""
             <script>
             SELECT device_id,name FROM device WHERE device_id &gt; #{after}
+            <if test="disabled.size() > 0">
+              AND device_id NOT IN
+              <foreach collection="disabled" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            </if>
             <if test="module != null">AND module=#{module}</if>
             <if test="keyword != null">
               AND (POSITION(LOWER(#{keyword}) IN LOWER(device_id)) &gt; 0
@@ -42,10 +46,18 @@ interface SampleMapper {
             </script>
             """)
     List<DeviceName> devices(@Param("module") String module, @Param("keyword") String keyword,
-                             @Param("after") String after, @Param("size") int size);
+                             @Param("after") String after, @Param("size") int size,
+                             @Param("disabled") Set<String> disabled);
 
     @Select("SELECT name FROM device WHERE device_id=#{deviceId}")
     String deviceName(String deviceId);
+
+    record Installation(String location,String siteAddress) {}
+    @Select("""
+            SELECT location,site_address FROM network_change WHERE kind='devices' AND object_id=#{id}
+            ORDER BY revision DESC LIMIT 1
+            """)
+    Installation installation(String id);
 
     @Select("SELECT device_id,loop_no FROM device_loop")
     List<Loop> loops();

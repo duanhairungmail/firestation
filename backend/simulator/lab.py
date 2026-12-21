@@ -40,7 +40,7 @@ def _runtime_grants(secrets_by_mode):
     """按表生成运行账号授权，避免库名下划线被当作通配符。"""
     config_tables = ('station', 'device', 'bus', 'gateway', 'device_loop', 'point_definition')
     runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event',
-                      'sim_alarm', 'sim_alarm_log', 'sim_control')
+                      'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile')
     grants = []
     for mode, secret in secrets_by_mode.items():
         user = f"'station_{mode}'@'localhost'"
@@ -49,6 +49,10 @@ def _runtime_grants(secrets_by_mode):
             rights = 'SELECT'
             if table in runtime_tables:
                 rights += ', INSERT'
+            editable = {'gateway': 'gate_key,up_topic,down_topic', 'bus': 'gateway_id,port_no,timeout_ms,guard_ms',
+                        'device': 'bus_id,slave_addr,name', 'device_loop': 'location,enabled'}
+            if table in editable:
+                rights += f', INSERT, UPDATE ({editable[table]}), DELETE'
             if table == 'latest_block':
                 rights += ', UPDATE (block_seq, sample_id)'
             if table == 'sim_alarm':
@@ -95,7 +99,7 @@ def mysql(*, allow_restart=False):
         args = [server, '--no-defaults', '--datadir=' + str(folder / 'data'),
                 '--mysqlx=OFF', '--bind-address=' + HOST, '--port=' + str(db_port),
                 '--skip-log-bin', '--performance-schema=OFF', '--innodb-buffer-pool-size=32M']
-        logfile = TARGET / 'mysql-p01.log'
+        logfile = TARGET / ('mysql-check.log' if os.getenv('FIRE_SIM_CHECK') == '1' else 'mysql-p01.log')
         init = folder / 'init.sql'
         root_secret = secrets.token_hex(24)
         init.write_text(f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{root_secret}';\n"
@@ -120,7 +124,8 @@ def mysql(*, allow_restart=False):
                     return sql('SELECT 1;', check=False).returncode == 0
                 wait_for(ready)
                 ddl = '\n'.join((ROOT / f).read_text(encoding='utf-8') for f in
-                                ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql'))
+                                ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql',
+                                 'db/05-station-profile.sql', 'db/06-network.sql', 'db/07-loop-profile.sql'))
                 for mode in ('sc', 's', 'c'):
                     db = 'firestation_sim_' + mode
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)
@@ -132,7 +137,8 @@ def mysql(*, allow_restart=False):
                     rights = sql('SHOW GRANTS;', user='station_' + mode, password=secret).stdout
                     assert all((' ON *.* ' in line and line.startswith('GRANT USAGE ')) or
                                (f'ON `firestation_sim_{mode}`.' in line and
-                                not any(p in line for p in (' ALL ', 'CREATE', 'SHUTDOWN', 'DELETE', 'DROP', 'GRANT OPTION')))
+                                ('DELETE' not in line or any(f'.`{t}` TO ' in line for t in ('device','device_loop','gateway','bus'))) and
+                                not any(p in line for p in (' ALL ', 'CREATE', 'SHUTDOWN', 'DROP', 'GRANT OPTION')))
                                for line in rights.splitlines()), rights
                 # 仅阶段 02 的断库用例拿到临时实例的生命周期操作。重启沿用数据目录，
                 # 不重放创建用户、建表或种子 SQL，也不向系统服务发任何指令。
@@ -169,7 +175,8 @@ class Client:
                          {'Cookie': self.cookie, 'Content-Type': 'application/json'})
             response = conn.getresponse()
             raw = response.read()
-            assert response.status == status, (path, response.status, raw[:250])
+            expected = status if isinstance(status, tuple) else (status,)
+            assert response.status in expected, (path, response.status, raw[:250])
             if response.getheader('Set-Cookie'):
                 self.cookie = response.getheader('Set-Cookie').split(';')[0]
             return json.loads(raw) if raw else None
@@ -185,9 +192,13 @@ class Client:
 @contextlib.contextmanager
 def app(db_port, mqtt_port, mode='sc', failure=None, *, extra=(), name=None, period=2000):
     http_port = port()
-    args = [JAVA, '-jar', TARGET / 'firestation-0.1.0.jar', '--spring.profiles.active=w-' + mode,
+    # 仅回归任务使用独立产物，两个正常启动入口仍使用默认站端。
+    checking = os.getenv('FIRE_SIM_CHECK') == '1'
+    archive = 'firestation-check.jar' if checking else 'firestation-0.1.0.jar'
+    station_log = TARGET / ('station-check.log' if checking else 'station-test.log')
+    args = [JAVA, '-jar', TARGET / archive, '--spring.profiles.active=w-' + mode,
             f'--station.db-port={db_port}', f'--station.broker-port={mqtt_port}', f'--server.port={http_port}',
-            f'--station.period-ms={period}', f'--logging.file.name={TARGET / "station-test.log"}']
+            f'--station.period-ms={period}', f'--logging.file.name={station_log}']
     args.extend(extra)
     logpath = TARGET / (name or f'p01-{mode}.log')
     env = dict(os.environ, FIRE_DB_USER='station_' + mode, FIRE_DB_PASSWORD=APP_SECRETS[mode], FIRE_ADMIN_PASSWORD=ADMIN)

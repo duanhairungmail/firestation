@@ -4,12 +4,10 @@ import cn.firestation.station.ReadPlan;
 import cn.firestation.station.StationCatalog;
 import cn.firestation.station.StationConfig;
 import cn.firestation.station.StationConfig.Bus;
-import jakarta.annotation.PreDestroy;
 import org.eclipse.paho.client.mqttv3.*;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -20,7 +18,6 @@ import java.util.concurrent.atomic.LongAdder;
  * 每次重连建立新的 MQTT 客户端，只有全部上行主题收到 SUBACK 后才允许发布。
  * 线路槽由调度器在连接前注册一次，跨会话保留残留记录。旧回调必须经过双重代次检查。
  */
-@Component
 public final class MqttTransport {
     private static final Logger log = LoggerFactory.getLogger(MqttTransport.class);
     private final StationConfig config;
@@ -113,7 +110,6 @@ public final class MqttTransport {
         previous = null;
     }
 
-    @PreDestroy
     public synchronized void close() {
         closed = true;
         retire();

@@ -27,29 +27,41 @@ public final class SampleStore implements SampleWriter {
     private final StationConfig station;
     private final SqlSessionFactory factory;
     private final PointTable points;
+    private final Set<String> disabled;
+    private volatile boolean hasNetwork, hasLoops;
     private final Set<SampleMapper.Binding> devices = new HashSet<>();
     private final Set<SampleMapper.Loop> loops = new HashSet<>();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public SampleStore(StationCatalog catalog) {
+        this(catalog, true);
+    }
+
+    SampleStore(StationCatalog catalog, boolean verifyNow) {
         station = catalog.config();
+        disabled = catalog.disabled();
         points = new PointTable(catalog);
         for (var bus : station.buses()) {
             for (var d : bus.devices()) {
                 devices.add(new SampleMapper.Binding(d.id(), bus.id(), d.slave(), d.module(), d.profile(),
-                        bus.gateway(), bus.port(), bus.up(), bus.down(), station.timeoutMs(), station.guardMs()));
+                        bus.gateway(), bus.port(), bus.up(), bus.down(),
+                        catalog.timing(bus.id()).timeoutMs(), catalog.timing(bus.id()).guardMs()));
                 d.loops().forEach(n -> loops.add(new SampleMapper.Loop(d.id(), n)));
             }
         }
+        var configuration = new Configuration(new Environment(station.database(), new JdbcTransactionFactory(), source(station)));
+        configuration.addMapper(SampleMapper.class);
+        factory = new SqlSessionFactoryBuilder().build(configuration);
+        if (verifyNow) verify();
+    }
+
+    static javax.sql.DataSource source(StationConfig station) {
         String user = required("FIRE_DB_USER"), password = required("FIRE_DB_PASSWORD");
-        var source = switch (station.database()) {
+        return switch (station.database()) {
             case "mysql" -> MySqlDatabase.connect(station, user, password);
             case "opengauss" -> OpenGaussDatabase.connect(station, user, password);
             default -> throw new IllegalArgumentException("数据库类型未支持");
         };
-        var configuration = new Configuration(new Environment(station.database(), new JdbcTransactionFactory(), source));
-        configuration.addMapper(SampleMapper.class);
-        factory = new SqlSessionFactoryBuilder().build(configuration);
-        verify();
     }
 
     private static String required(String key) {
@@ -63,6 +75,7 @@ public final class SampleStore implements SampleWriter {
         try (var session = snapshot()) {
             String product = session.getConnection().getMetaData().getDatabaseProductName();
             if (!station.database().equalsIgnoreCase(product)) throw new IllegalStateException();
+            detectProfiles(session);
             var mapper = session.getMapper(SampleMapper.class);
             item = "station 站号、模式、时区、模拟标记和 schema_version=2";
             if (!new SampleMapper.Site(station.id(), station.mode(), "Asia/Shanghai", 2, 1).equals(mapper.site())) {
@@ -84,11 +97,28 @@ public final class SampleStore implements SampleWriter {
         }
     }
 
-    private SqlSession snapshot() {
+    // 升级前的模拟库仍能读取原回路位置，不为每次快照重复查询元数据。
+    private void detectProfiles(SqlSession session) throws SQLException {
+        hasNetwork = NetworkStore.table(session.getConnection(),"network_change");
+        hasLoops = hasNetwork && NetworkStore.table(session.getConnection(),"loop_profile");
+    }
+
+    // 复用配置事务，校验尚未提交的物理绑定和协议字典。
+    void verifyPlan(SqlSession session) throws SQLException {
+        detectProfiles(session);
+        var mapper = session.getMapper(SampleMapper.class);
+        if (!new SampleMapper.Site(station.id(), station.mode(), "Asia/Shanghai", 2, 1).equals(mapper.site()))
+            throw new IllegalStateException("站点归属或安装模式不一致");
+        if (!devices.equals(Set.copyOf(mapper.bindings())) || !loops.equals(Set.copyOf(mapper.loops())))
+            throw new IllegalStateException("设备归属不一致");
+        points.verify(mapper.points());
+    }
+
+    SqlSession snapshot() {
         return factory.openSession(TransactionIsolationLevel.REPEATABLE_READ);
     }
 
-    /** 模拟告警使用独立事务，沿用本站已校验的连接与最小权限账号。 */
+    /** 站点档案和模拟告警使用独立连接，沿用本站已校验的最小权限账号。 */
     public java.sql.Connection operationsConnection() throws SQLException {
         return factory.getConfiguration().getEnvironment().getDataSource().getConnection();
     }
@@ -219,7 +249,7 @@ public final class SampleStore implements SampleWriter {
     @Override public DevicePage devices(String module, String keyword, String after, int limit) {
         try (var session = snapshot()) {
             var mapper = session.getMapper(SampleMapper.class);
-            var rows = mapper.devices(module, keyword, after, limit + 1);
+            var rows = mapper.devices(module, keyword, after, limit + 1, disabled);
             if (rows.isEmpty()) return new DevicePage(List.of(), List.of(), null);
             boolean more = rows.size() > limit;
             if (more) rows = rows.subList(0, limit);
@@ -235,13 +265,21 @@ public final class SampleStore implements SampleWriter {
             String id = device.id();
             String name = Objects.requireNonNull(mapper.deviceName(id), "设备台账缺失");
             var batches = load(mapper, mapper.latest(Set.of(id)), null);
-            if (!device.module().equals("current")) return new Snapshot(name, batches, Map.of(), Map.of());
+            var install = hasNetwork ? mapper.installation(id) : null;
+            String location = install == null ? "" : install.location();
+            String address = install == null ? "" : install.siteAddress();
+            if (!device.module().equals("current")) return new Snapshot(name,batches,Map.of(),Map.of(),location,address,List.of());
             // 同一次 SELECT 读取启用标志与位置。按本设备的回路号关联，避免依赖 SQL 行序，
             // 也避免把今天的安装位置写进历史批次，误当成采样时的现场记录。
-            var rows = mapper.settings(id);
-            var locations = rows.stream().filter(r -> r.location() != null && !r.location().isBlank())
-                    .collect(Collectors.toUnmodifiableMap(SampleMapper.Setting::number, SampleMapper.Setting::location));
-            return new Snapshot(name, batches, settings(rows), locations);
+            var loops = NetworkStore.circuits(session.getConnection(),hasLoops,id).getOrDefault(id,List.of());
+            if (!loops.stream().map(NetworkStore.Circuit::loopNo).toList().equals(device.loops()))
+                throw new IllegalStateException("回路台账不完整");
+            var locations = loops.stream().filter(l -> !l.location().isBlank())
+                    .collect(Collectors.toUnmodifiableMap(NetworkStore.Circuit::loopNo,NetworkStore.Circuit::location));
+            var enabled = loops.stream().collect(Collectors.toUnmodifiableMap(NetworkStore.Circuit::loopNo,NetworkStore.Circuit::enabled));
+            return new Snapshot(name,batches,enabled,locations,location,address,loops);
+        } catch (SQLException e) {
+            throw new IllegalStateException("回路台账不可用",e);
         }
     }
 

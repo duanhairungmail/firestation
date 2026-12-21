@@ -131,6 +131,11 @@
         </plugins>
     </build>
     <profiles>
+        <!-- 在用的站端可继续持有默认 JAR，自动联调使用独立产物。 -->
+        <profile>
+            <id>simulation-check</id>
+            <build><finalName>firestation-check</finalName></build>
+        </profile>
         <profile>
             <id>legacy-audit</id>
             <properties><prototype.exclude>static/unused</prototype.exclude></properties>

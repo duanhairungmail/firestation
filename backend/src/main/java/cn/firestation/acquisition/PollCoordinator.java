@@ -8,14 +8,9 @@ import cn.firestation.station.StationConfig;
 import cn.firestation.station.StationConfig.Bus;
 import cn.firestation.storage.Sample;
 import cn.firestation.storage.SampleWriter;
-import jakarta.annotation.PreDestroy;
 import org.eclipse.paho.client.mqttv3.MqttException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.List;
@@ -31,15 +26,16 @@ import static java.util.concurrent.TimeUnit.*;
  * 同线执行顺序为登记请求、发送、等待、提交，直到上一步结束才进入下一步。
  * 线路间可以并行，慢库、超时均不会制造持续增长的待发队列。
  */
-@Component
 public final class PollCoordinator {
     private static final Logger log = LoggerFactory.getLogger(PollCoordinator.class);
-    private final String runId = UUID.randomUUID().toString();
+    private final String runId;
+    private final java.util.concurrent.locks.Lock planLock;
+    private final int previousGuard;
     private final StationConfig config;
     private final boolean boundedResidual;
     private final boolean pollingEnabled;
     private final List<BusWorker> workers;
-    // 站端不支持热加载。版本覆盖安装模式、物理口、主题、点表和计时，口令没有进入配置对象。
+    // 版本覆盖安装模式、物理口、主题、点表和计时，口令没有进入配置对象。
     private final String configVersion;
     private final StationCatalog catalog;
     private final MqttTransport mqtt;
@@ -55,20 +51,29 @@ public final class PollCoordinator {
     private record Confirmation(Session session, String sampleId, long receivedNanos, String failure) {}
 
     public PollCoordinator(StationCatalog catalog, MqttTransport mqtt, SampleWriter writer,
-                           @Value("${simulation.bounded-residual:true}") boolean boundedResidual,
-                           @Value("${simulation.polling-enabled:true}") boolean pollingEnabled) {
+                           boolean boundedResidual,
+                           boolean pollingEnabled) {
+        this(catalog, mqtt, writer, boundedResidual, pollingEnabled, UUID.randomUUID().toString(),
+                new java.util.concurrent.locks.ReentrantReadWriteLock().readLock(), 0, 0);
+    }
+
+    public PollCoordinator(StationCatalog catalog, MqttTransport mqtt, SampleWriter writer,
+                           boolean boundedResidual, boolean pollingEnabled, String runId,
+                           java.util.concurrent.locks.Lock planLock, long revision, int previousGuard) {
+        this.runId = runId;
+        this.planLock = planLock;
+        this.previousGuard = previousGuard;
         this.pollingEnabled = pollingEnabled;
         this.boundedResidual = boundedResidual;
         this.catalog = catalog;
         this.config = catalog.config();
         this.mqtt = mqtt;
         this.writer = writer;
-        configVersion = UUID.nameUUIDFromBytes(config.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        configVersion = UUID.nameUUIDFromBytes((config.toString()+revision).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
         workers = config.buses().stream().map(BusWorker::new).toList();
         executor = Executors.newScheduledThreadPool(config.buses().size() + 1);
     }
 
-    @EventListener(ApplicationReadyEvent.class)
     public void start() {
         log.info("启动检查通过 station={} mode={} simulation={} database={} schema={} runId={} plans={}",
                 config.id(), config.mode(), config.simulation(), config.database(), config.schema(),
@@ -78,7 +83,7 @@ public final class PollCoordinator {
                 config.timeoutMs(), config.guardMs(), config.expiryMs(), boundedResidual);
         // 隔离验收时可只建立订阅而不启动定时轮询，便于独立统计 HTTP 查询产生的下行。
         // 此开关仅在启动时读取，不提供通过页面或站内接口启停采集的途径。
-        if (pollingEnabled) workers.forEach(executor::execute);
+        if (pollingEnabled) workers.stream().filter(w -> !w.plans.isEmpty()).forEach(executor::execute);
         else log.warn("模拟站定时轮询已关闭，保留 MQTT 订阅与只读查询");
     }
 
@@ -120,7 +125,6 @@ public final class PollCoordinator {
         return new Status(session != null, Set.copyOf(faults), Map.copyOf(fresh), Map.copyOf(observations), Map.copyOf(lines));
     }
 
-    @PreDestroy
     public void stop() throws InterruptedException {
         // 先关调度入口并唤醒未认领的等待。避免 shutdownNow 打断已进入数据库的事务。
         executor.shutdown();
@@ -135,6 +139,7 @@ public final class PollCoordinator {
         private final Map<ReadPlan, PollPlan> snapshots = new HashMap<>();
         private long round;
         private final Bus bus;
+        private final int guardMs;
         private final List<ReadPlan> plans;
         private long sent, accepted, rejected, timeouts;
         // 每条总线只有本线程分配序号。每块首次发送前从已提交最大值续号，
@@ -184,10 +189,13 @@ public final class PollCoordinator {
         }
         BusWorker(Bus bus) {
             this.bus = bus;
+            var timing = catalog.timing(bus.id());
+            guardMs = timing.guardMs();
             slot = new RequestSlot(bus.id(), boundedResidual, System::nanoTime);
             mqtt.bind(bus, slot);
             this.plans = catalog.plans().stream().filter(p -> bus.id().equals(p.busId())).toList();
-            plans.forEach(p -> snapshots.put(p, PollPlan.from(p, config, configVersion)));
+            if (plans.isEmpty()) state = new LineState("IDLE", System.currentTimeMillis(), null, true, "NOT_PAUSED", null, null);
+            plans.forEach(p -> snapshots.put(p, PollPlan.from(p, config, configVersion, timing)));
         }
 
         @Override public void run() {
@@ -213,10 +221,14 @@ public final class PollCoordinator {
                     Session session = mqtt.current();
                     if (session == null) {
                         if (!"OFFLINE".equals(state.task())) progress("OFFLINE");
-                        if (last != null) {
-                            last = null;
-                            flushRejects(null);
-                            report(null, "DISCONNECTED", System.currentTimeMillis(), 1);
+                        if (last != null && planLock.tryLock(0, MILLISECONDS)) {
+                            try {
+                                last = null;
+                                flushRejects(null);
+                                report(null, "DISCONNECTED", System.currentTimeMillis(), 1);
+                            } finally {
+                                planLock.unlock();
+                            }
                         }
                         MILLISECONDS.sleep(100);
                         continue;
@@ -224,7 +236,7 @@ public final class PollCoordinator {
                     if (last != session) {
                         progress("RUNNING");
                         last = session;
-                        due = System.nanoTime() + MILLISECONDS.toNanos(config.guardMs());
+                        due = System.nanoTime() + MILLISECONDS.toNanos(Math.max(guardMs, previousGuard));
                     }
                     if (!waitUntil(session, due)) continue;
                     long start = System.nanoTime();
@@ -280,13 +292,24 @@ public final class PollCoordinator {
                 blocked = false;
                 if (!waitUntil(session, System.nanoTime() + delay)) break;
                 progress("RUNNING");
-                if (!poll(session, plan, snapshot, due)) skipSlave = plan.device().slave();
+                // 写者等待旧请求和入库完成。写锁排队后不再登记新请求。
+                if (!planLock.tryLock(0, MILLISECONDS)) break;
+                try {
+                    if (!poll(session, plan, snapshot, due)) skipSlave = plan.device().slave();
+                } finally {
+                    planLock.unlock();
+                }
                 if (pollingPausedForStorage()) break;
             }
             if (blocked) progress("BLOCKED");
             // 末块也留出观察窗口，及时归档无在途时的重复包；接收器本身不访问数据库。
-            if (waitUntil(session, System.nanoTime() + MILLISECONDS.toNanos(config.guardMs()))) {
-                flushRejects(null);
+            if (waitUntil(session, System.nanoTime() + MILLISECONDS.toNanos(guardMs))
+                    && planLock.tryLock(0, MILLISECONDS)) {
+                try {
+                    flushRejects(null);
+                } finally {
+                    planLock.unlock();
+                }
             }
             if (System.nanoTime() - lastReport >= MINUTES.toNanos(1)) {
                 log.info("bus={} sent={} committed={} rejected={} timeouts={}", bus.id(), sent, accepted, rejected, timeouts);

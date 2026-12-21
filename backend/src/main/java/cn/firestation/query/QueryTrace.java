@@ -16,6 +16,9 @@ import java.util.UUID;
 /** 只记录匹配后的路由模板。禁止记录原始 URL、查询串、Cookie、口令或请求正文。 */
 @Component
 public final class QueryTrace extends OncePerRequestFilter {
+    private final StationRuntime runtime;
+
+    public QueryTrace(StationRuntime runtime) { this.runtime = runtime; }
     private static final Logger log = LoggerFactory.getLogger(QueryTrace.class);
 
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -32,9 +35,12 @@ public final class QueryTrace extends OncePerRequestFilter {
         response.setHeader("X-Server-Time", Long.toString(System.currentTimeMillis()));
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Session-Remaining-Ms", Long.toString(StationController.remaining(request.getSession(false))));
+        boolean reading = request.getMethod().equals("GET") || request.getMethod().equals("HEAD");
+        if (reading) runtime.readLock().lock();
         try {
             chain.doFilter(request, response);
         } finally {
+            if (reading) runtime.readLock().unlock();
             log.info("API requestTraceId={} method={} route={} status={} elapsedUs={}", trace,
                     request.getMethod(), request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE),
                     response.getStatus(), (System.nanoTime() - start) / 1000);

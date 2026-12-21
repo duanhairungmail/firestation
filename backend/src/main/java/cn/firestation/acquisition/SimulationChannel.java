@@ -4,29 +4,25 @@ import cn.firestation.station.StationCatalog;
 import cn.firestation.station.StationConfig.Bus;
 import cn.firestation.station.StationConfig.Device;
 import org.eclipse.paho.client.mqttv3.MqttException;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 
 import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.concurrent.*;
 
 /** 只用于本地模拟器。独立主题和请求号使旧回执无法被普通采集槽或下一笔命令认领。 */
-@Component
-@ConditionalOnProperty(name="simulation.operations-enabled", havingValue="true")
 public final class SimulationChannel {
     public record Target(Bus bus, Device device) {}
     public record Reply(String outcome, byte[] frame) {}
     private record Pending(MqttTransport.Session session, String topic, CompletableFuture<byte[]> reply) {}
     private final Map<UUID, Pending> pending = new ConcurrentHashMap<>();
     private final MqttTransport transport;
-    private final int timeout;
+    private final StationCatalog catalog;
 
     public SimulationChannel(StationCatalog catalog, MqttTransport transport) {
         this.transport = transport;
         var config = catalog.config();
         if (!config.simulation()) throw new IllegalStateException("仅限模拟站");
-        timeout = config.timeoutMs();
+        this.catalog = catalog;
         for (Bus bus : config.buses()) {
             transport.bindSimulation(up(bus), this);
         }
@@ -85,7 +81,7 @@ public final class SimulationChannel {
         pending.put(id, slot);
         try {
             session.sendSimulation(target.bus, buf.array());
-            byte[] reply = slot.reply.get(timeout, TimeUnit.MILLISECONDS);
+            byte[] reply = slot.reply.get(catalog.timing(target.bus.id()).timeoutMs(), TimeUnit.MILLISECONDS);
             if (session != transport.current()) return new Reply("UNKNOWN", null);
             if (Arrays.equals(reply, "PROFILE".getBytes(java.nio.charset.StandardCharsets.US_ASCII)))
                 return new Reply("PROFILE_MISMATCH", null);

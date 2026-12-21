@@ -10,7 +10,7 @@ const props = defineProps<{station:Station, initial:View, device:string, revisio
 const emit = defineEmits<{close:[], changed:[], device:[alarm:Alarm]}>()
 const dialog = ref<HTMLDialogElement>()
 const view = ref<View>(props.initial)
-const ids = [...new Set(props.station.plans.map(p=>p.deviceId))]
+const ids = computed(() => [...new Set(props.station.plans.map(p=>p.deviceId))])
 const device = ref(props.device)
 const loops = computed(()=>[...new Set(props.station.plans.filter(p=>!device.value || p.deviceId===device.value).flatMap(p=>p.loops))])
 const loop = ref('')
@@ -129,7 +129,7 @@ const item = computed(()=>detail.value?.alarm)
         <button :disabled="saving" @click="load(offset)">返回列表</button>
         <h3>{{item.deviceId}} · {{scope(item)}} · {{alarmName(item)}}</h3>
         <strong :class="item.recoveredAt?'FRESH':'hot'">{{item.recoveredAt?'已恢复':'活动中'}}</strong>
-        <span class="spacer"></span><button :disabled="saving" @click="emit('device',item)">查看设备</button>
+        <span class="spacer"></span><button :disabled="saving || !ids.includes(item.deviceId)" @click="emit('device',item)">{{ids.includes(item.deviceId)?'查看设备':'设备已停用'}}</button>
       </div>
       <p>首次发生 {{time(item.firstAt)}}　末次异常 {{time(item.lastAt)}}　共 {{item.occurrences}} 次</p>
       <p>位置 {{item.location || '—'}}　规则 {{item.ruleVersion}}　原始类型 {{item.type}}</p>

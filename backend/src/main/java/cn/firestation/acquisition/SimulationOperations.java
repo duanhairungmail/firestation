@@ -5,13 +5,7 @@ import cn.firestation.station.StationCatalog;
 import cn.firestation.storage.OperationStore;
 import cn.firestation.storage.OperationStore.Control;
 import cn.firestation.storage.OperationStore.Signal;
-import jakarta.annotation.PreDestroy;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -20,8 +14,6 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import static org.springframework.http.HttpStatus.*;
 
-@Service
-@ConditionalOnProperty(name="simulation.operations-enabled", havingValue="true")
 public final class SimulationOperations {
     public record Observation(String deviceId, String state, long lastAttemptAt, Long lastValidAt, String lastValidFrame) {}
     private final Map<String, Target> targets = new LinkedHashMap<>();
@@ -32,9 +24,11 @@ public final class SimulationOperations {
     private final OperationStore store;
     private final long interval, expiry;
     private final boolean enabled;
+    private final java.util.concurrent.locks.Lock planLock;
 
     public SimulationOperations(StationCatalog catalog, SimulationChannel channel, OperationStore store,
-                                @Value("${simulation.polling-enabled:true}") boolean enabled) {
+                                boolean enabled, java.util.concurrent.locks.Lock planLock) {
+        this.planLock = planLock;
         this.channel = channel;
         this.store = store;
         this.enabled = enabled;
@@ -43,6 +37,7 @@ public final class SimulationOperations {
         for (var bus : catalog.config().buses()) {
             busLocks.put(bus.id(), new ReentrantLock(true));
             for (var device : bus.devices()) {
+                if (catalog.disabled().contains(device.id())) continue;
                 targets.put(device.id(), new Target(bus, device));
                 status.put(device.id(), new Observation(device.id(), enabled ? "WAITING" : "DISABLED", 0, null, null));
             }
@@ -50,7 +45,6 @@ public final class SimulationOperations {
         workers = Executors.newScheduledThreadPool(busLocks.size());
     }
 
-    @EventListener(ApplicationReadyEvent.class)
     public void start() {
         if (!enabled) return;
         for (var target : targets.values()) {
@@ -58,7 +52,7 @@ public final class SimulationOperations {
         }
     }
 
-    @PreDestroy public void close() { workers.shutdownNow(); }
+    public void close() { workers.shutdownNow(); }
 
     public Target require(String id) {
         var target = targets.get(id);
@@ -102,33 +96,43 @@ public final class SimulationOperations {
         var lock = busLocks.get(target.bus().id());
         lock.lock();
         try {
-            if (workers.isShutdown()) return;
-            var device = target.device();
-            String id = device.id();
-            var prior = status.get(id);
-            String result;
+            if (workers.isShutdown() || !planLock.tryLock(0, TimeUnit.MILLISECONDS)) return;
             try {
-                var reply = channel.exchange(target, SimulationChannel.status(device));
-                result = reply.outcome();
-                if (result.equals("VALID")) {
-                    boolean smoke = device.module().equals("smoke");
-                    var signals = decode(smoke, FrameValidator.words(reply.frame(), smoke ? 4 : 6));
-                    String raw = HexFormat.of().formatHex(reply.frame());
-                    long now = System.currentTimeMillis();
-                    store.observe(device, signals, UUID.randomUUID().toString(), raw, now);
-                    status.put(id, new Observation(id, "VALID", now, now, raw));
-                    return;
-                }
-            } catch (IllegalArgumentException invalid) {
-                result = "INVALID_STATUS";
-            } catch (RuntimeException failure) {
-                result = "STORAGE_ERROR";
-                LoggerFactory.getLogger(getClass()).warn("模拟状态未提交 device={} cause={}", id, failure.getClass().getSimpleName());
+                readLocked(target);
+            } finally {
+                planLock.unlock();
             }
-            status.put(id, new Observation(id, result, System.currentTimeMillis(), prior.lastValidAt, prior.lastValidFrame));
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
         } finally {
             lock.unlock();
         }
+    }
+
+    private void readLocked(Target target) {
+        var device = target.device();
+        String id = device.id();
+        var prior = status.get(id);
+        String result;
+        try {
+            var reply = channel.exchange(target, SimulationChannel.status(device));
+            result = reply.outcome();
+            if (result.equals("VALID")) {
+                boolean smoke = device.module().equals("smoke");
+                var signals = decode(smoke, FrameValidator.words(reply.frame(), smoke ? 4 : 6));
+                String raw = HexFormat.of().formatHex(reply.frame());
+                long now = System.currentTimeMillis();
+                store.observe(device, signals, UUID.randomUUID().toString(), raw, now);
+                status.put(id, new Observation(id, "VALID", now, now, raw));
+                return;
+            }
+        } catch (IllegalArgumentException invalid) {
+            result = "INVALID_STATUS";
+        } catch (RuntimeException failure) {
+            result = "STORAGE_ERROR";
+            LoggerFactory.getLogger(getClass()).warn("模拟状态未提交 device={} cause={}", id, failure.getClass().getSimpleName());
+        }
+        status.put(id, new Observation(id, result, System.currentTimeMillis(), prior.lastValidAt, prior.lastValidFrame));
     }
 
     /** 按请求号返回首次结果。控制回执只更新操作流水，恢复与人工确认各走独立事务。 */

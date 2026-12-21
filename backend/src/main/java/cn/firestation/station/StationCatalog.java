@@ -15,9 +15,20 @@ public final class StationCatalog {
     private final StationConfig config;
     private final List<String> modules;
     private final List<ReadPlan> plans;
+    private final List<ReadPlan> allPlans;
+    private final Set<String> disabled;
+    private final Map<String, Timing> timings;
+    public record Timing(int timeoutMs, int guardMs) {}
 
     public StationCatalog(StationConfig config) {
+        this(config, Map.of(), Set.of(), false);
+    }
+
+    /** 初始安装严格核对 YAML。已管理的站点可以先建空线路，也可以停用最后一台设备。 */
+    public StationCatalog(StationConfig config, Map<String, Timing> timings, Set<String> disabled, boolean managed) {
         this.config = config;
+        this.timings = Map.copyOf(timings);
+        this.disabled = Set.copyOf(disabled);
         modules = switch (Objects.toString(config.mode(), "")) {
             case "S" -> List.of("smoke");
             case "C" -> List.of("current");
@@ -38,10 +49,11 @@ public final class StationCatalog {
         check(config.timeoutMs() > 0 && config.guardMs() > 0 && config.periodMs() > 0 &&
                 config.expiryMs() >= config.periodMs() && config.expiryMs() > config.timeoutMs(),
                 config.id() + " period-ms/timeout-ms/guard-ms 必须为正，expiry-ms 应覆盖周期并超过超时");
-        plans = compilePlans();
+        allPlans = compilePlans(managed);
+        plans = allPlans.stream().filter(p -> !disabled.contains(p.device().id())).toList();
     }
 
-    private List<ReadPlan> compilePlans() {
+    private List<ReadPlan> compilePlans(boolean managed) {
         var lines = new HashSet<String>();
         var ports = new HashSet<String>();
         var topics = new HashSet<String>();
@@ -56,7 +68,10 @@ public final class StationCatalog {
             String prefix = "firetopic/" + bus.gateway() + "/";
             check((prefix + "up").equals(bus.up()) && (prefix + "down").equals(bus.down())
                     && topics.add(bus.up()) && topics.add(bus.down()), bus.id() + " up/down 主题归属不唯一或方向错误");
-            check(!bus.devices().isEmpty(), bus.id() + " devices 缺失");
+            check(managed || !bus.devices().isEmpty(), bus.id() + " devices 缺失");
+            var timing = timing(bus.id());
+            check(timing.timeoutMs() > 0 && timing.timeoutMs() < config.expiryMs() && timing.guardMs() > 0,
+                    bus.id() + " 线路超时或隔离时间无效");
             var slaves = new HashSet<Integer>();
             for (Device d : bus.devices().stream().sorted(Comparator.comparingInt(Device::slave)).toList()) {
                 String object = bus.id() + "/" + d.id();
@@ -73,7 +88,7 @@ public final class StationCatalog {
                 for (var block : blocks) result.add(new ReadPlan(bus.id(), d, block));
             }
         }
-        check(enabled.containsAll(modules), config.id() + " buses/devices 未覆盖启用模块 " + modules);
+        check(managed || enabled.containsAll(modules), config.id() + " buses/devices 未覆盖启用模块 " + modules);
         return List.copyOf(result);
     }
 
@@ -92,4 +107,9 @@ public final class StationCatalog {
     public StationConfig config() { return config; }
     public List<String> modules() { return modules; }
     public List<ReadPlan> plans() { return plans; }
+    public List<ReadPlan> allPlans() { return allPlans; }
+    public Set<String> disabled() { return disabled; }
+    public Timing timing(String bus) {
+        return timings.getOrDefault(bus, new Timing(config.timeoutMs(), config.guardMs()));
+    }
 }

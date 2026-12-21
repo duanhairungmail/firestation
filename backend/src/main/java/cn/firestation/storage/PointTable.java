@@ -23,7 +23,7 @@ final class PointTable {
     private final Map<Key, List<Point>> points = new HashMap<>();
 
     PointTable(StationCatalog catalog) {
-        for (var plan : catalog.plans()) {
+        for (var plan : catalog.allPlans()) {
             var key = new Key(plan.device().id(), plan.block().name());
             plans.put(key, plan);
             points.put(key, definitions(plan));

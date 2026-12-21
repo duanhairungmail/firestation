@@ -30,6 +30,10 @@ node_modules/
 !/backend/tests/audit.py
 !/backend/tests/audit-browser.mjs
 !/backend/tests/integration.py
+!/backend/tests/network.py
+!/backend/tests/simulation.py
+!/backend/tests/connected.py
+!/backend/tests/connected.mjs
 !/backend/tests/integration.mjs
 !/backend/tests/operations-ui.mjs
 /backend/src/test/**/*

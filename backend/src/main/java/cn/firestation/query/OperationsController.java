@@ -1,6 +1,5 @@
 package cn.firestation.query;
 
-import cn.firestation.acquisition.SimulationOperations;
 import cn.firestation.storage.OperationStore;
 import cn.firestation.storage.OperationStore.Filter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,11 +19,11 @@ import static org.springframework.http.HttpStatus.*;
 @ConditionalOnProperty(name="simulation.operations-enabled", havingValue="true")
 public final class OperationsController {
     private final OperationStore store;
-    private final SimulationOperations operations;
+    private final StationRuntime runtime;
 
-    public OperationsController(OperationStore store, SimulationOperations operations) {
+    public OperationsController(OperationStore store, StationRuntime runtime) {
         this.store = store;
-        this.operations = operations;
+        this.runtime = runtime;
     }
 
     private String uuid(String value) {
@@ -36,9 +35,11 @@ public final class OperationsController {
     private Filter filter(HttpServletRequest r, String view) {
         String device = r.getParameter("deviceId");
         Integer loop = loop(r);
-        if (device != null && loop != null && !operations.require(device).device().loops().contains(loop))
-            throw new ResponseStatusException(BAD_REQUEST, "回路不属于该设备");
-        if (device != null) operations.require(device);
+        if (device != null) {
+            var archived = runtime.archivedDevice(device);
+            if (loop != null && !archived.loops().contains(loop))
+                throw new ResponseStatusException(BAD_REQUEST, "回路不属于该设备");
+        }
         long from = number(r, "from", 0), to = number(r, "to", Long.MAX_VALUE);
         if (from >= to) throw new ResponseStatusException(BAD_REQUEST, "时间范围无效");
         return new Filter(device, loop, from, to, view);
@@ -81,13 +82,13 @@ public final class OperationsController {
 
     @GetMapping("/operations/status")
     public Object status(HttpServletRequest r) {
-        return result(authorize(r), operations.status());
+        return result(authorize(r), runtime.operations().status());
     }
 
     @GetMapping("/devices/{id}/controls")
     public Object history(@PathVariable String id, HttpServletRequest r) {
         String trace = authorize(r, "limit", "offset");
-        operations.require(id);
+        runtime.archivedDevice(id);
         int size = limit(r);
         long offset = number(r, "offset", 0);
         return result(trace, page(store.controls(id, size + 1, offset), size, offset));
@@ -109,9 +110,14 @@ public final class OperationsController {
         if (!body.keySet().equals(reset ? Set.of("requestId") : Set.of("action", "requestId"))
                 || !(body.get("requestId") instanceof String requestId))
             throw new ResponseStatusException(BAD_REQUEST);
-        String action = reset ? ("current".equals(operations.require(id).device().module()) ? "CLEAR" : "RESET")
-                              : Objects.toString(body.get("action"), "");
-        return result(trace, operations.execute(id, action, uuid(requestId)));
+        runtime.readLock().lock();
+        try {
+            String action = reset ? ("current".equals(runtime.operations().require(id).device().module()) ? "CLEAR" : "RESET")
+                                  : Objects.toString(body.get("action"), "");
+            return result(trace, runtime.operations().execute(id, action, uuid(requestId)));
+        } finally {
+            runtime.readLock().unlock();
+        }
     }
 
     @ExceptionHandler({ResponseStatusException.class, HttpMessageNotReadableException.class})

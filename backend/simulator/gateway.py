@@ -27,8 +27,9 @@ class TraceRecorder:
 
 class Gateway:
     """Paho 的网络循环、回调和延迟出队串行运行，切换场景时销毁整个客户端。"""
-    def __init__(self, port, case, trace, *, runner=None):
+    def __init__(self, port, case, trace, *, runner=None, allow_missing=False):
         self.port = port
+        self.allow_missing = allow_missing
         self.trace = trace
         self.runner = runner if runner is not None else ScenarioRunner(case)
         self.topics = [prefix + "down" for prefix in LINES.values()]
@@ -61,6 +62,10 @@ class Gateway:
                 raise ValueError("FLAGS")
             meta = self.runner.receive(message.topic, message.payload)
         except ValueError as error:
+            # 人工面板只模拟预设硬件。新档案没有对应硬件时保持无应答，验收仍严格验帧。
+            if self.allow_missing and str(error) == "UNKNOWN_DEVICE":
+                self.trace.record("unconnected", topic=message.topic)
+                return
             self.trace.record("FAIL", reason=str(error), length=len(message.payload))
             raise
         self.trace.record("down", topic=message.topic, length=len(message.payload),

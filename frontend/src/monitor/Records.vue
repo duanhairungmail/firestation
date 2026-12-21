@@ -4,7 +4,7 @@ import { devicePath, labels, message, request, time, type Frame, type Page, type
 import { downloadCsv } from './csv'
 
 const Trend = defineAsyncComponent(() => import('../Trend.vue'))
-const props = defineProps<{device: string, target: 'frames' | {block: string, point: Point}, serverOffset: number}>()
+const props = defineProps<{device: string, target: 'frames' | {block: string, point: Pick<Point,'metric'|'scopeNo'|'unit'>}, serverOffset: number}>()
 const target = props.target === 'frames' ? null : props.target
 const title = target ? labels[target.point.metric] || target.point.metric : '最近 50 批原帧'
 const raw = target?.block.startsWith('C')

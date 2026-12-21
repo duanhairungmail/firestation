@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
 import { message, request, type Module, type Station } from './api'
 
 export interface Observation {
@@ -69,9 +69,8 @@ export async function operation<T>(path: string, signal?: AbortSignal, body?: ob
 }
 
 // 站级告警独立于当前模块、设备分页和测量历史窗口。只在全部请求完成后替换上次快照。
-export function useOperations(station: Station) {
-  const enabled = station.simulation && station.operationsEnabled === true
-  const devices = [...new Set(station.plans.map(p=>p.deviceId))]
+export function useOperations(station: Ref<Station>) {
+  const enabled = station.value.simulation && station.value.operationsEnabled === true
   const snapshot = ref<{status: Observation[], active: Alarm[], unconfirmed: number}>()
   const error = ref('')
   const ready = ref(false)
@@ -86,6 +85,7 @@ export function useOperations(station: Station) {
   async function refresh() {
     cancel()
     if (!enabled || document.hidden) return
+    const devices = [...new Set(station.value.plans.map(p=>p.deviceId))]
     controller = new AbortController()
     const {signal} = controller
     expiry = window.setTimeout(()=>{
@@ -131,6 +131,7 @@ export function useOperations(station: Station) {
     refresh()
   }
   if (enabled) {
+    watch(() => station.value.networkRevision, visibility)
     document.addEventListener('visibilitychange',visibility)
     refresh()
   }

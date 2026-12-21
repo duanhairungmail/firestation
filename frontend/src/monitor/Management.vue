@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { labels, time, type Latest, type Module, type Station } from './api'
+import { labels, time, type Latest, type Module, type Station, type StationProfile } from './api'
+import ProfilePanel from './ProfilePanel.vue'
+import InstallationPanel from './InstallationPanel.vue'
+import NetworkPanel from './NetworkPanel.vue'
 
 const titles = {
-  site:'站点信息', devices:'设备管理', gateways:'网关管理', locations:'位置管理', map:'平面图',
+  site:'站点信息', gateways:'网关管理', buses:'通信线路', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
   parameters:'设备参数设置', io:'报警信号 IO 管理', settings:'系统设置',
   alarms:'告警记录', alarmStats:'设备告警统计', stats:'设备统计', power:'电源管理', audit:'日志查询',
 }
@@ -11,16 +14,36 @@ export type Section = keyof typeof titles
 const props = defineProps<{
   initial: Section, station: Station, module: Module, device?: Latest, loop: number, error: string
 }>()
-const emit = defineEmits<{close: [], ledger: [], alarms:['history'|'stats']}>()
+const emit = defineEmits<{close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?]}>()
+const profilePanel = ref<InstanceType<typeof ProfilePanel>>()
+const networkPanel = ref<InstanceType<typeof NetworkPanel>>()
+const installationPanel=ref<InstanceType<typeof InstallationPanel>>()
+const targetId=ref(props.initial==='loops'||props.initial==='locations'?props.device?.deviceId:undefined)
+function maintain(key:'loops'|'locations'|'devices',id:string) {
+  if(!canLeave()) return
+  targetId.value=id
+  tab.value=key
+}
+function canLeave() {
+  return installationPanel.value?.canLeave() !== false && profilePanel.value?.canLeave() !== false && networkPanel.value?.canLeave() !== false
+}
+function close() {
+  if (canLeave()) dialog.value?.close()
+}
 const enabled = props.station.simulation && props.station.operationsEnabled
 function select(key:Section) {
+  if (tab.value !== key && !canLeave()) return
+  if(tab.value!==key) targetId.value=undefined
   if (enabled && (key==='alarms' || key==='alarmStats')) emit('alarms',key==='alarms'?'history':'stats')
   else tab.value=key
 }
 const dialog = ref<HTMLDialogElement>()
 const tab = ref<Section>(props.initial)
 const current = computed(() => props.module === 'current')
-const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => k !== 'power' || !current.value))
+const networkTab = computed(() => tab.value === 'gateways' || tab.value === 'buses' ||
+  tab.value === 'devices' ? tab.value : undefined)
+const installationTab=computed(()=>tab.value==='loops'||tab.value==='locations'?tab.value:undefined)
+const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => (k !== 'power' || !current.value) && (k !== 'loops' || current.value)))
 onMounted(() => dialog.value?.showModal())
 
 // 站点计划覆盖整站。按设备编号去重，不能用区块数或首页当前页推算设备总数。
@@ -28,13 +51,12 @@ const totals = computed(() => props.station.modules.map(module => {
   const plans = props.station.plans.filter(p => p.module === module)
   return { module, devices: new Set(plans.map(p => p.deviceId)).size, blocks: plans.length }
 }))
-const plans = computed(() => props.station.plans.filter(p => p.module === props.module))
+
 
 // 尚未提供接口的表格只有列名和禁用控件，避免把未开放误读为零告警或设备正常。
 type Preview = ({ fields: string[] } | { columns: string[] }) & { actions: string[] }
 const pending = computed<Partial<Record<Section, Preview>>>(() => ({
   map: { fields:['平面图名称','所属位置'], actions:['上传平面图','设备定位','删除'] },
-  locations: { fields:['位置名称','所属区域'], actions:['新增','修改','删除'] },
   parameters: {
     fields: current.value ? ['I0 设置','IR 设置','开路设置','过压设置','欠压设置','温湿度设置','设备时间']
       : ['基础信息','设置参数','告警参数','工厂参数'],
@@ -51,14 +73,14 @@ const preview = computed(() => pending.value[tab.value])
 </script>
 
 <template>
-<dialog ref="dialog" class="management" aria-labelledby="section-title" @close="emit('close')">
+<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
   <div class="bar">
     <h2 id="section-title">{{titles[tab]}}</h2>
     <span v-if="preview" class="pending">暂未开放</span>
-    <span v-else class="blue">只读</span>
+    <span v-else-if="tab!=='site' && !networkTab && !installationTab" class="blue">只读</span>
     <span class="spacer"></span>
-    <small>{{station.name}} · {{labels[module]}}</small>
-    <button autofocus @click="dialog?.close()">关闭</button>
+    <small class="station-heading" :title="station.name">{{station.name}} · {{labels[module]}}</small>
+    <button autofocus @click="close">关闭</button>
   </div>
   <div class="management-body">
     <div class="sections" aria-label="管理菜单">
@@ -68,31 +90,12 @@ const preview = computed(() => pending.value[tab.value])
     </div>
     <section class="management-content" :key="tab">
       <p v-if="error" role="alert">{{error}}　数据更新已暂停</p>
-      <template v-if="tab==='site'">
-        <dl>
-          <dt>站点编号</dt><dd>{{station.stationId}}</dd>
-          <dt>站点名称</dt><dd>{{station.name}}</dd>
-          <dt>已启用模块</dt><dd>{{station.modules.map(m=>labels[m]).join('、')}}</dd>
-          <dt>站端时区</dt><dd>{{station.timeZone}}</dd>
-          <dt>MQTT</dt><dd>{{station.brokerState}}</dd>
-          <dt>采集存储</dt><dd>{{station.storageState}} {{station.pausedBuses.join('、')}}</dd>
-        </dl>
-        <div class="bar"><button disabled>编辑站点</button><button disabled>保存</button><span class="pending">站点配置暂未开放</span></div>
-      </template>
-      <template v-else-if="tab==='devices'">
-        <div class="bar"><h3>采集计划</h3><span class="spacer"></span><button @click="emit('ledger')">查看设备台账</button></div>
-        <table><thead><tr><th>设备编号</th><th>总线 / 从站</th><th>区块</th><th>协议配置</th></tr></thead>
-          <tbody><tr v-for="p in plans" :key="p.deviceId+p.block"><td>{{p.deviceId}}</td><td>{{p.busId}} / {{p.slave}}</td><td>{{p.block}}</td><td>{{p.profile}}</td></tr></tbody>
-        </table>
-        <div class="bar"><button v-for="name in ['新增','修改','删除','安装图片','位置',...(current?['终端']:[])]" :key="name" disabled>{{name}}</button><span class="pending">设备配置暂未开放</span></div>
-      </template>
-      <template v-else-if="tab==='gateways'">
-        <h3>总线状态</h3>
-        <table><thead><tr><th>总线</th><th>采集任务</th><th>存储</th><th>最近进度 (UTC+8)</th></tr></thead>
-          <tbody><tr v-for="(line,id) in station.lines" :key="id"><td>{{id}}</td><td>{{line.task}}</td><td>{{line.storage}}</td><td>{{time(line.progressAt)}}</td></tr></tbody>
-        </table>
-        <div class="bar"><button disabled>新增网关</button><button disabled>修改主题</button><button disabled>删除</button><span class="pending">网关配置暂未开放</span></div>
-      </template>
+      <ProfilePanel v-if="tab==='site'" ref="profilePanel" :station="station" @profile="emit('profile',$event)"/>
+      <NetworkPanel v-else-if="networkTab" ref="networkPanel" :kind="networkTab" :station="station" :module="module"
+        :initial-id="targetId" @maintain="maintain" @changed="emit('network')" @detail="emit('detail',$event)" @ledger="emit('ledger')" @navigate="select"/>
+      <InstallationPanel v-else-if="installationTab" ref="installationPanel" :station="station" :module="module" :mode="installationTab"
+        :initial-id="targetId" :initial-loop="current && initial===installationTab && targetId===device?.deviceId?loop:undefined"
+        @changed="emit('network')" @back="maintain('devices',$event)" @detail="(id,n)=>emit('detail',id,n)"/>
       <template v-else-if="tab==='stats'">
         <h3>本站采集计划</h3>
         <table><thead><tr><th>模块</th><th>配置设备数</th><th>采集区块数</th></tr></thead>

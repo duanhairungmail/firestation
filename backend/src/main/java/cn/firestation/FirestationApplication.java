@@ -2,6 +2,7 @@ package cn.firestation;
 
 import cn.firestation.station.StationCatalog;
 import cn.firestation.station.StationConfig;
+import cn.firestation.storage.NetworkStore;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -20,7 +21,7 @@ public class FirestationApplication {
         if (profiles.length != 1 || !profiles[0].equals(String.valueOf(config.id()).toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("spring.profiles.active 必须唯一选择 W 或 K 系列测试站，并与 station.id 一致");
         }
-        return new StationCatalog(config);
+        return NetworkStore.boot(config);
     }
 
     public static void main(String[] args) {

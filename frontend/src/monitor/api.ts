@@ -1,7 +1,16 @@
 export type Module = 'smoke' | 'current'
+export interface StationProfile {
+  stationId: string
+  revision: number
+  fields: {name: string, code: string, address: string, server: string, mqtt: string, user: string}
+  updatedAt: number | null
+  updatedBy: string | null
+}
 export interface Station {
   stationId: string
   name: string
+  profileRevision: number
+  networkRevision: number
   runId: string
   timeZone: string
   simulation: boolean
@@ -54,6 +63,9 @@ export interface Device {
   slaveAddr: number
 }
 export interface Latest extends Device {
+  location: string
+  siteAddress: string
+  loops: import('./network').Circuit[]
   blocks: Block[]
   loopLocations: Record<number, string>
 }
@@ -104,30 +116,38 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => { document.body.hidden = true })
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
 
+export class RequestError extends Error {
+  constructor(readonly status: number, detail: string) { super(detail) }
+}
+
 // 响应只能缩短已有会话。注销、替换会话和页面切换均取消在途请求。
-export async function request<T>(path: string, signal?: AbortSignal, method = 'GET', body?: object): Promise<T> {
+export async function request<T>(path: string, signal?: AbortSignal, method = 'GET', body?: object, networkRevision?: number): Promise<T> {
   // 只有登录返回 204 并替换会话，告警确认和设备控制均返回业务数据。
   const login = method === 'POST' && path === 'session'
+  const logout = method === 'DELETE' && path === 'session'
   const start = performance.now()
   const timeout = AbortSignal.timeout(10000)
   const combined = AbortSignal.any([lifetime.signal, timeout, ...(signal ? [signal] : [])])
   try {
     const res = await fetch('/api/v1/' + path, {
       signal: combined, method, credentials: 'same-origin', cache: 'no-store',
-      headers: body ? {'Content-Type': 'application/json'} : {}, body: JSON.stringify(body),
+      headers: {
+        ...(body ? {'Content-Type': 'application/json'} : {}),
+        ...(networkRevision === undefined ? {} : {'X-Network-Revision': String(networkRevision)}),
+      }, body: JSON.stringify(body),
     })
     const data = res.status === 204 ? undefined : await res.json().catch(() => undefined)
     combined.throwIfAborted()
     if (res.status === 401) {
-      if (!login && method !== 'DELETE') expire()
-      if (method === 'DELETE') return undefined as T
+      if (!login && !logout) expire()
+      if (logout) return undefined as T
       throw new Error(login ? '账号或口令错误，连续失败后请等待 30 秒再试' : '请重新登录')
     }
     if (!res.ok) {
       const trace = res.headers.get('X-Request-Trace-Id')
-      throw new Error((data?.message || '站端请求失败，HTTP ' + res.status) + (trace ? ' · ' + trace : ''))
+      throw new RequestError(res.status, (data?.message || '站端请求失败，HTTP ' + res.status) + (trace ? ' · ' + trace : ''))
     }
-    if (method === 'DELETE') return undefined as T
+    if (logout) return undefined as T
     if ((login && res.status !== 204) || (!login && !data)) throw new Error('站端响应格式异常')
     const end = start + Number(res.headers.get('X-Session-Remaining-Ms'))
     deadline = login ? end : Math.min(deadline, end)
