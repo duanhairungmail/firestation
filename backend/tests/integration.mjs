@@ -16,6 +16,11 @@ page.on('request', req => {
   if (req.method() !== 'GET' && !req.url().endsWith('/api/v1/session')) errors.push(req.url())
 })
 const click = name => page.getByRole('button',{name,exact:true}).click()
+// 比较两个客户端实际引用的入口脚本和样式，防止桌面端意外加载另一份构建。
+const resources = windowPage => windowPage.evaluate(() => ({
+  scripts: Array.from(document.querySelectorAll('script[type=module][src]'), el => el.src),
+  styles: Array.from(document.querySelectorAll('link[rel=stylesheet]'), el => el.href),
+}))
 async function login(secret) {
   await page.fill('#pass', secret)
   await click('登录')
@@ -23,6 +28,9 @@ async function login(secret) {
 async function check() {
   // 原来的演示地址和首页必须走同一套站端登录、权限和数据源。
   await page.goto(mode === 'sc' ? base+'/vue.html' : base)
+  assert.equal(page.url(),base+'/')
+  const assets = await resources(page)
+  assert.ok(assets.scripts.length && assets.styles.length)
   assert.equal(await page.locator('main').count(),0)
   if (mode === 'sc') {
     await login('wrong')
@@ -175,13 +183,14 @@ async function check() {
   try {
     const desktop = await app.firstWindow()
     await desktop.fill('#pass',password)
+    assert.deepEqual(await resources(desktop),assets)
     await desktop.click('#login button')
     await desktop.waitForSelector('[data-id="S-A"]')
     assert.equal(desktop.url(),base+'/')
     await desktop.click('[data-module=current]')
     await desktop.waitForSelector('.loop-tile')
     assert.equal(await desktop.locator('.loop-tile').count(),6)
-    console.log('Electron 同源登录和双模块切换通过')
+    console.log('浏览器、Electron 同源入口脚本与样式一致，桌面登录和双模块切换通过')
   } finally { await app.close() }
 }
 try {

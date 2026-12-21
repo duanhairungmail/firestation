@@ -90,7 +90,7 @@
                             <delete dir="${project.build.outputDirectory}/static/monitor"/>
                             <delete>
                                 <fileset dir="${project.build.outputDirectory}/static" erroronmissingdir="false"
-                                    includes="current.html,smoke.html,prototype.html,current.js,smoke.js,station.js,monitor.js,station.css"/>
+                                    includes="vue.html,demo.html,current.html,smoke.html,prototype.html,current.js,smoke.js,station.js,monitor.js,station.css"/>
                             </delete>
                         </target></configuration>
                     </execution>

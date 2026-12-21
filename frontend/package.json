@@ -10,11 +10,11 @@
     "build": "npm run check && vite build",
     "start": "electron .",
     "build:demo": "vite build --mode demo",
-    "demo": "npm run build:demo && electron . --demo",
-    "desktop": "npm run build && npm start",
+    "demo": "npm run build:demo && vite preview --mode demo --host 127.0.0.1 --open /demo.html",
+    "desktop": "npm start",
     "preview": "vite preview --host 127.0.0.1",
     "test:browser": "npm run build:demo && node tests/browser.mjs",
-    "test:desktop": "npm run build:demo && node tests/desktop.mjs",
+    "test:desktop": "npm run build && node tests/desktop.mjs",
     "test": "npm run build && npm run test:browser"
   },
   "dependencies": {

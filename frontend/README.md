@@ -1,6 +1,6 @@
 # Firestation 站端前端
 
-浏览器根路径、原来的 `/vue.html` 和 Electron 默认打开只读监测页，接口位于 `/api/v1`。登录后按站点启用的模块展示极早期和剩余电流，`/#current` 可优先打开电流模块。启动本机临时站见 [前后端联调](../README.md)。离线演示移至 Vite 开发服务的 `/demo.html`，通过 `npm run demo` 可单独构建并打开桌面演示。
+浏览器和 Electron 都访问站端根路径 `/`，加载同一份 [index.html](index.html)、脚本和样式，使用同源 `/api/v1` 接口。旧书签 `/vue.html` 自动跳转到首页。登录后按站点启用的模块展示极早期和剩余电流，`/#current` 可优先打开电流模块。启动本机临时站见 [前后端联调](../README.md)。独立演示只供浏览器开发和回归测试使用。
 
 ## 界面基准
 
@@ -11,7 +11,7 @@
 
 ## 启动和测试
 
-在 `frontend` 目录运行。新环境先执行 `npm ci`，首次安装 Electron 需要下载当前平台的运行文件。已安装依赖并构建的 Windows 工作区可以双击 [启动新版.cmd](启动新版.cmd) 打开桌面端。
+在 `frontend` 目录运行。新环境先执行 `npm ci`，首次安装 Electron 需要下载当前平台的运行文件。已安装依赖并构建的 Windows 工作区可以双击根目录的 [网页端入口.cmd](../网页端入口.cmd) 或 [桌面端入口.cmd](../桌面端入口.cmd)。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -20,11 +20,11 @@
 | `npm run build` | 类型检查并生成站端页面到 dist，不含独立演示 |
 | `npm run preview` | 预览最近一次构建 |
 | `npm start` | 使用 Electron 加载本机 JAR 首页，默认 18080，可设置 FIRE_HTTP_PORT |
-| `npm run desktop` | 检查并构建前端后启动联网 Electron，站端页面随 Maven 构建更新 |
+| `npm run desktop` | 与 npm start 相同，启动 Electron 加载站端首页。正式页面随 Maven 构建更新 |
 | `npm run build:demo` | 仅构建独立演示到 dist-demo |
-| `npm run demo` | 构建后由 Electron 加载本地 dist-demo/demo.html 独立演示 |
+| `npm run demo` | 单独构建演示，在浏览器中打开本机预览服务的 /demo.html |
 | `npm test` | 构建后用本机 Chrome 测试首页、详情、参数、历史导出和三个角色。可用环境变量 `BROWSER_CHANNEL` 选择其他已安装的浏览器通道 |
-| `npm run test:desktop` | 构建演示后在临时用户目录启动 Electron，验证离线加载、模式切换和第 09 路定位 |
+| `npm run test:desktop` | 构建正式页面，用 Chrome 与 Electron 验证旧书签跳转和登录页 |
 
 ## 只读监测
 
@@ -46,7 +46,7 @@
 
 ## 审计回归
 
-`npm run test:browser` 构建独立演示并运行浏览器冒烟测试和 [审计回归](tests/audit.mjs)。回归测试使用独立上下文，覆盖跨页冲突、单次存储故障、登录与权限、跨页签校验、还原与删除、历史曲线和 CSV 内容。桌面测试使用独立的临时用户目录。站端入口与 API 联调在根目录运行 `启动联调.cmd --test`。
+`npm run test:browser` 构建独立演示并运行浏览器冒烟测试和 [审计回归](tests/audit.mjs)。回归测试使用独立上下文，覆盖跨页冲突、单次存储故障、登录与权限、跨页签校验、还原与删除、历史曲线和 CSV 内容。桌面测试使用独立的临时用户目录。站端入口与 API 联调在根目录运行 `网页端入口.cmd --test`。
 
 ## 代码入口
 
@@ -56,4 +56,4 @@
 - [Detail.vue](src/Detail.vue)、[Parameters.vue](src/Parameters.vue) 和 [Trend.vue](src/Trend.vue) 负责详情、设备参数和 ECharts 趋势。
 - [Admin.vue](src/Admin.vue)、[StationTools.vue](src/StationTools.vue)、[IoPanel.vue](src/IoPanel.vue) 和 [DeviceMedia.vue](src/DeviceMedia.vue) 负责后台配置。
 - [Records.vue](src/Records.vue) 和 [RolePanel.vue](src/RolePanel.vue) 提供查询、统计、导出及角色页面。
-- [electron/main.cjs](electron/main.cjs) 默认加载站端，传入 `--demo` 时加载 `dist-demo/demo.html`。
+- [electron/main.cjs](electron/main.cjs) 只加载站端根路径。连接失败时提示检查后端服务及端口。

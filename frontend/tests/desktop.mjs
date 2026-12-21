@@ -2,25 +2,33 @@ import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { _electron as electron } from 'playwright-core'
+import { chromium, _electron as electron } from 'playwright-core'
+import { preview } from 'vite'
 
-// 独立的临时用户目录隔离桌面端已有配置，测试退出时关闭本次创建的窗口。
+// 预览同一份正式构建，仅检查登录页和旧书签。登录后的回归由临时站负责。
 const profile = await mkdtemp(join(tmpdir(), 'firestation-qa-'))
-const app = await electron.launch({ args: ['--user-data-dir=' + profile, '.', '--demo'], timeout: 15000 })
+const server = await preview({ preview: { host:'127.0.0.1', port:0 } })
+let browser, app
 try {
-  const page = await app.firstWindow({ timeout: 10000 })
-  page.setDefaultTimeout(8000)
-  await page.waitForSelector('.sensor')
-  assert.equal(page.url(), pathToFileURL(join(process.cwd(), 'dist-demo/demo.html')).href)
-  assert.equal(await page.locator('.sensor').count(), 8)
-  await page.click('#switch-mode')
-  await page.waitForSelector('.circuit')
-  assert.equal(await page.locator('.circuit').count(), 36)
-  await page.locator('.circuit').nth(8).dblclick()
-  await page.waitForSelector('.trend canvas')
-  assert.equal(await page.locator('.dd-loop .active').innerText(), '3')
-  console.log('Electron 离线加载、模块切换和第 09 路趋势通过')
+  const home = server.resolvedUrls.local[0]
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  const page = await browser.newPage()
+  await page.goto(home+'vue.html#current')
+  await page.waitForSelector('#login')
+  assert.equal(page.url(),home+'#current')
+  app = await electron.launch({
+    args: ['--user-data-dir='+profile, '.'],
+    env: { ...process.env, FIRE_HTTP_PORT:new URL(home).port },
+    timeout:15000
+  })
+  const desktop = await app.firstWindow()
+  await desktop.waitForSelector('#login')
+  assert.equal(desktop.url(),home)
+  assert.equal(await desktop.innerText('#login'),await page.innerText('#login'))
+  assert.match(await desktop.innerText('#login'),/站端登录/)
+  console.log('旧书签跳转及浏览器、Electron 正式登录页通过')
 } finally {
-  await app.close()
+  await app?.close()
+  await browser?.close()
+  await server.close()
 }
