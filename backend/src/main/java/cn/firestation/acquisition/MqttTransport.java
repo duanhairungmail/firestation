@@ -26,6 +26,11 @@ public final class MqttTransport {
     private final StationConfig config;
     private final AtomicReference<Session> active = new AtomicReference<>();
     private final Map<String, RequestSlot> byTopic = new HashMap<>();
+    private final Map<String, SimulationChannel> simulationTopics = new HashMap<>();
+
+    void bindSimulation(String topic, SimulationChannel receiver) {
+        simulationTopics.put(topic, receiver);
+    }
     private long generation;
     private Session previous;
     private boolean closed;
@@ -73,6 +78,10 @@ public final class MqttTransport {
                     throw new IllegalStateException(bus.id() + " SUBACK");
                 }
                 log.info("MQTT SUBACK topic={} qos=0", bus.up());
+            }
+            for (String topic : simulationTopics.keySet()) {
+                int[] qos = client.subscribeWithResponse(topic, 0).getGrantedQos();
+                if (qos.length != 1 || qos[0] != 0) throw new IllegalStateException("模拟操作订阅失败");
             }
             // connectionLost 可能在最后一个 SUBACK 与发布会话之间发生。
             // 先发布再复查连接，配合回调中的 CAS，断线不会重新激活旧会话。
@@ -126,6 +135,11 @@ public final class MqttTransport {
             client.publish(bus.down(), FrameValidator.request(plan), 0, false);
         }
 
+        void sendSimulation(Bus bus, byte[] payload) throws MqttException {
+            if (current() != this || simulationTopics.isEmpty()) throw new IllegalStateException("模拟通道未就绪");
+            client.publish("firetopic/" + bus.gateway() + "/ops/down", payload, 0, false);
+        }
+
         @Override public void connectionLost(Throwable cause) {
             if (active.compareAndSet(this, null)) {
                 byTopic.values().forEach(slot -> slot.disconnect(generation));
@@ -136,6 +150,13 @@ public final class MqttTransport {
         @Override public void messageArrived(String topic, MqttMessage message) {
             long nanos = System.nanoTime();
             long millis = System.currentTimeMillis();
+            var simulator = simulationTopics.get(topic);
+            if (simulator != null) {
+                if (!message.isRetained() && message.getQos() == 0 && current() == this) {
+                    simulator.receive(this, topic, message.getPayload());
+                }
+                return;
+            }
             RequestSlot slot = byTopic.get(topic);
             if (slot == null) {
                 // 未知主题没有唯一线路，不能计入任意一条总线或打印外部传入的主题内容。

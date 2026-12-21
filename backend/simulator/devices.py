@@ -210,6 +210,14 @@ class DeviceRunner:
             setattr(device, key, value)
 
     def receive(self, topic, frame, *, local=False):
+        # 独立联调主题携带 FS1 和 16 字节请求号。严禁把此通道转接到串口。
+        tagged = topic.endswith("/ops/down") and not local
+        header = b""
+        if tagged:
+            if not frame.startswith(b"FS1") or len(frame) < 27:
+                raise ValueError("OPS_HEADER")
+            header, frame = frame[:19], frame[19:]
+            topic = topic.removesuffix("ops/down") + "down"
         bus = next((k for k, v in LINES.items() if topic == v + "down"), None)
         if not bus:
             raise ValueError("UNKNOWN_TOPIC")
@@ -229,6 +237,13 @@ class DeviceRunner:
             arg = struct.unpack(f">{arg}H", frame[7:-2])
         self.serial += 1
         dev = self.devices[name]
+        # 回放 A/B 的位义与简易模式不同。返回专用标记，不把它当作一次正常采样或写入。
+        if tagged and ((isinstance(dev, Smoke) and dev.profile != "V1.5")
+                       or (isinstance(dev, Current) and dev.replay)):
+            meta = dict(seq=self.serial, device=name, action="profile_mismatch")
+            heapq.heappush(self.pending, (self.clock(), self.serial, 0, LINES[bus] + "ops/up",
+                                         header + b"PROFILE", meta))
+            return meta
         meta = dict(seq=self.serial, bus=bus, slave=slave, device=name, function=fc,
                     address=start, applied=False, action="read", delay_ms=0)
         if not dev.online:
@@ -271,7 +286,8 @@ class DeviceRunner:
             response = seal(bytes([slave, fc | 128, error]))
         # 面板自身的读写只在内存中收发，永远不向 MQTT 发布面板请求或回执。
         queue = self.local_pending if local else self.pending
-        up = "local" if local else LINES[bus] + "up"
+        up = "local" if local else LINES[bus] + ("ops/up" if tagged else "up")
+        response = header + response
         due = self.clock() + meta["delay_ms"]
         for index in range(2 if meta["action"] == "duplicate" else 1):
             heapq.heappush(queue, (due + index * 150, self.serial, index, up, response, meta))

@@ -88,6 +88,11 @@ public final class SampleStore implements SampleWriter {
         return factory.openSession(TransactionIsolationLevel.REPEATABLE_READ);
     }
 
+    /** 模拟告警使用独立事务，沿用本站已校验的连接与最小权限账号。 */
+    public java.sql.Connection operationsConnection() throws SQLException {
+        return factory.getConfiguration().getEnvironment().getDataSource().getConnection();
+    }
+
     @Override public long maxSequence(String deviceId, String block) {
         points.require(deviceId, block);
         try (var session = snapshot()) {

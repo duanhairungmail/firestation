@@ -1,0 +1,130 @@
+package cn.firestation.query;
+
+import cn.firestation.acquisition.SimulationOperations;
+import cn.firestation.storage.OperationStore;
+import cn.firestation.storage.OperationStore.Filter;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.*;
+
+import static cn.firestation.query.StationController.*;
+import static org.springframework.http.HttpStatus.*;
+
+@RestController
+@RequestMapping("/api/v1")
+@ConditionalOnProperty(name="simulation.operations-enabled", havingValue="true")
+public final class OperationsController {
+    private final OperationStore store;
+    private final SimulationOperations operations;
+
+    public OperationsController(OperationStore store, SimulationOperations operations) {
+        this.store = store;
+        this.operations = operations;
+    }
+
+    private String uuid(String value) {
+        if (value == null || !value.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
+            throw new ResponseStatusException(BAD_REQUEST, "需要小写 UUID");
+        return value;
+    }
+
+    private Filter filter(HttpServletRequest r, String view) {
+        String device = r.getParameter("deviceId");
+        Integer loop = loop(r);
+        if (device != null && loop != null && !operations.require(device).device().loops().contains(loop))
+            throw new ResponseStatusException(BAD_REQUEST, "回路不属于该设备");
+        if (device != null) operations.require(device);
+        long from = number(r, "from", 0), to = number(r, "to", Long.MAX_VALUE);
+        if (from >= to) throw new ResponseStatusException(BAD_REQUEST, "时间范围无效");
+        return new Filter(device, loop, from, to, view);
+    }
+
+    private Map<String, Object> result(String trace, Object data) {
+        return Map.of("simulation", true, "requestTraceId", trace, "serverTime", System.currentTimeMillis(), "data", data);
+    }
+
+    private Map<String, Object> page(List<?> rows, int limit, long offset) {
+        return Map.of("items", rows.subList(0, Math.min(limit, rows.size())), "hasMore", rows.size() > limit, "offset", offset);
+    }
+
+    @GetMapping("/alarms/{view:history|active|unconfirmed}")
+    public Object alarms(@PathVariable String view, HttpServletRequest r) {
+        String trace = authorize(r, "deviceId", "loopNo", "from", "to", "offset", "limit");
+        int size = limit(r);
+        long offset = number(r, "offset", 0);
+        return result(trace, page(store.alarms(filter(r, view), size + 1, offset), size, offset));
+    }
+
+    @GetMapping("/alarms/stats")
+    public Object stats(HttpServletRequest r) {
+        String trace = authorize(r, "deviceId", "loopNo", "from", "to");
+        return result(trace, store.stats(filter(r, "history")));
+    }
+
+    @GetMapping("/alarms/{id:[0-9a-f-]+}")
+    public Object detail(@PathVariable String id, HttpServletRequest r) {
+        String trace = authorize(r);
+        return result(trace, store.detail(uuid(id)));
+    }
+
+    @PostMapping(value="/alarms/{id}/confirm", consumes="application/json")
+    public Object confirm(@PathVariable String id, @RequestBody Map<String,Object> body, HttpServletRequest r) {
+        String trace = authorize(r);
+        if (!body.isEmpty()) throw new ResponseStatusException(BAD_REQUEST);
+        return result(trace, store.confirm(uuid(id), trace));
+    }
+
+    @GetMapping("/operations/status")
+    public Object status(HttpServletRequest r) {
+        return result(authorize(r), operations.status());
+    }
+
+    @GetMapping("/devices/{id}/controls")
+    public Object history(@PathVariable String id, HttpServletRequest r) {
+        String trace = authorize(r, "limit", "offset");
+        operations.require(id);
+        int size = limit(r);
+        long offset = number(r, "offset", 0);
+        return result(trace, page(store.controls(id, size + 1, offset), size, offset));
+    }
+
+    @GetMapping("/controls/{requestId}")
+    public Object receipt(@PathVariable String requestId, HttpServletRequest r) {
+        String trace = authorize(r);
+        var action = store.control(uuid(requestId));
+        if (action == null) throw new ResponseStatusException(NOT_FOUND);
+        return result(trace, action);
+    }
+
+    @PostMapping(value="/devices/{id}/{operation:controls|reset}", consumes="application/json")
+    public Object control(@PathVariable String id, @PathVariable String operation,
+                          @RequestBody Map<String,Object> body, HttpServletRequest r) {
+        String trace = authorize(r);
+        boolean reset = "reset".equals(operation);
+        if (!body.keySet().equals(reset ? Set.of("requestId") : Set.of("action", "requestId"))
+                || !(body.get("requestId") instanceof String requestId))
+            throw new ResponseStatusException(BAD_REQUEST);
+        String action = reset ? ("current".equals(operations.require(id).device().module()) ? "CLEAR" : "RESET")
+                              : Objects.toString(body.get("action"), "");
+        return result(trace, operations.execute(id, action, uuid(requestId)));
+    }
+
+    @ExceptionHandler({ResponseStatusException.class, HttpMessageNotReadableException.class})
+    public ResponseEntity<Failure> failure(Exception error, HttpServletRequest r) {
+        var cause = error instanceof ResponseStatusException ex ? ex : new ResponseStatusException(BAD_REQUEST);
+        String code = switch (cause.getStatusCode().value()) {
+            case 401 -> "UNAUTHORIZED";
+            case 404 -> "NOT_FOUND";
+            case 409 -> "CONFLICT";
+            case 503 -> "UNAVAILABLE";
+            default -> "INVALID_REQUEST";
+        };
+        return ResponseEntity.status(cause.getStatusCode()).body(new Failure((String) r.getAttribute("requestTraceId"),
+                System.currentTimeMillis(), code, Objects.toString(cause.getReason(), code)));
+    }
+}

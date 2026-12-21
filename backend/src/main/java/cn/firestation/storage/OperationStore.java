@@ -1,0 +1,219 @@
+package cn.firestation.storage;
+
+import cn.firestation.station.StationConfig.Device;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.sql.*;
+import java.util.*;
+
+import static org.springframework.http.HttpStatus.*;
+
+/** 模拟站单进程独占一套库。确认、恢复按行加锁，只改各自动作负责的字段。 */
+@Component
+@ConditionalOnProperty(name="simulation.operations-enabled", havingValue="true")
+public final class OperationStore {
+    private final SampleStore store;
+    public record Alarm(String alarmId, String deviceId, String module, int loopNo, String location,
+                        String type, String ruleVersion, long firstAt, long lastAt, long occurrences,
+                        String lastBatch, String lastFrame, Long confirmedAt, String confirmedBy, Long recoveredAt) {}
+    public record Change(String kind, long at, String actor, String requestId, String evidence) {}
+    public record Control(String requestId, String deviceId, String action, String actor, long startedAt,
+                          Long finishedAt, String outcome, String requestFrame, String responseFrame) {}
+    public record Signal(int loop, String type) {}
+    public record Filter(String device, Integer loop, long from, long to, String view) {}
+    public record Stats(String deviceId, long total, long active, long unconfirmed) {}
+
+    public OperationStore(SampleStore store) {
+        this.store = store;
+        // 进程退出前可能已发布，启动后不根据旧请求重新执行。
+        tx(c -> update(c, "UPDATE sim_control SET outcome='UNKNOWN',finished_at=? WHERE outcome='PENDING'",
+                System.currentTimeMillis()));
+    }
+
+    private interface Work<T> { T run(Connection c) throws SQLException; }
+    private interface Read<T> { T row(ResultSet rs) throws SQLException; }
+
+    private <T> T tx(Work<T> work) {
+        try (var c = store.operationsConnection()) {
+            c.setAutoCommit(false);
+            try {
+                T result = work.run(c);
+                c.commit();
+                return result;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        } catch (SQLException unavailable) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "模拟操作存储不可用");
+        }
+    }
+
+    private static void bind(PreparedStatement p, Object... args) throws SQLException {
+        for (int i = 0; i < args.length; i++) p.setObject(i + 1, args[i]);
+    }
+
+    private static int update(Connection c, String sql, Object... args) throws SQLException {
+        try (var p = c.prepareStatement(sql)) {
+            bind(p, args);
+            return p.executeUpdate();
+        }
+    }
+
+    private static <T> List<T> query(Connection c, String sql, Read<T> read, Object... args) throws SQLException {
+        try (var p = c.prepareStatement(sql)) {
+            bind(p, args);
+            try (var rs = p.executeQuery()) {
+                var rows = new ArrayList<T>();
+                while (rs.next()) rows.add(read.row(rs));
+                return rows;
+            }
+        }
+    }
+
+    private static Alarm alarm(ResultSet r) throws SQLException {
+        return new Alarm(r.getString("alarm_id"), r.getString("device_id"), r.getString("module"),
+                r.getInt("loop_no"), r.getString("location"), r.getString("alarm_type"), r.getString("rule_version"),
+                r.getLong("first_at"), r.getLong("last_at"), r.getLong("occurrences"), r.getString("last_batch"),
+                r.getString("last_frame"), r.getObject("confirmed_at", Long.class), r.getString("confirmed_by"),
+                r.getObject("recovered_at", Long.class));
+    }
+
+    private static void log(Connection c, String id, String kind, long at, String actor, String request, String raw)
+            throws SQLException {
+        update(c, "INSERT INTO sim_alarm_log(alarm_id,change_kind,changed_at,actor,request_id,evidence) VALUES(?,?,?,?,?,?)",
+                id, kind, at, actor, request, raw);
+    }
+
+    /** 一次完整响应对应一笔事务。只在同设备的有效全量状态中判定消失的事件。 */
+    public void observe(Device device, Set<Signal> signals, String batch, String raw, long now) {
+        tx(c -> {
+            var previous = query(c, "SELECT * FROM sim_alarm WHERE device_id=? AND active_key IS NOT NULL FOR UPDATE",
+                    OperationStore::alarm, device.id());
+            Set<Signal> remaining = new HashSet<>(signals);
+            for (Alarm event : previous) {
+                if (remaining.remove(new Signal(event.loopNo, event.type))) {
+                    update(c, """
+                        UPDATE sim_alarm SET last_at=?,occurrences=occurrences+1,last_batch=?,last_frame=?
+                        WHERE alarm_id=? AND last_batch<>?
+                        """, now, batch, raw, event.alarmId, batch);
+                } else {
+                    update(c, "UPDATE sim_alarm SET active_key=NULL,recovered_at=? WHERE alarm_id=?", now, event.alarmId);
+                    log(c, event.alarmId, "RECOVER", now, "simulator", batch, raw);
+                }
+            }
+            for (Signal signal : remaining) {
+                String key = device.id() + "/" + signal.loop + "/" + signal.type;
+                String id = UUID.randomUUID().toString();
+                String location = null;
+                if (signal.loop > 0) {
+                    var loops = query(c, "SELECT location FROM device_loop WHERE device_id=? AND loop_no=? AND enabled=1",
+                            r -> r.getString(1), device.id(), signal.loop);
+                    if (loops.isEmpty()) continue;
+                    location = loops.getFirst();
+                }
+                update(c, """
+                    INSERT INTO sim_alarm(alarm_id,active_key,device_id,module,loop_no,location,alarm_type,
+                      rule_version,first_at,last_at,occurrences,last_batch,last_frame)
+                    VALUES(?,?,?,?,?,?,?,'SIM-OPS-1',?,?,1,?,?)
+                    """, id, key, device.id(), device.module(), signal.loop, location, signal.type, now, now, batch, raw);
+                log(c, id, "OPEN", now, "simulator", batch, raw);
+            }
+            return null;
+        });
+    }
+
+    private static Alarm find(Connection c, String id, boolean lock) throws SQLException {
+        var rows = query(c, "SELECT * FROM sim_alarm WHERE alarm_id=?" + (lock ? " FOR UPDATE" : ""),
+                OperationStore::alarm, id);
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return rows.getFirst();
+    }
+
+    public Alarm confirm(String id, String trace) {
+        return tx(c -> {
+            var current = find(c, id, true);
+            if (current.confirmedAt != null) return current;
+            long now = System.currentTimeMillis();
+            update(c, "UPDATE sim_alarm SET confirmed_at=?,confirmed_by='admin' WHERE alarm_id=?", now, id);
+            log(c, id, "CONFIRM", now, "admin", trace, null);
+            return find(c, id, false);
+        });
+    }
+
+    public Map<String, Object> detail(String id) {
+        return tx(c -> Map.of("alarm", find(c, id, false), "changes", query(c,
+                "SELECT * FROM sim_alarm_log WHERE alarm_id=? ORDER BY changed_at,change_kind",
+                r -> new Change(r.getString("change_kind"), r.getLong("changed_at"), r.getString("actor"),
+                        r.getString("request_id"), r.getString("evidence")), id)));
+    }
+
+    private static String where(Filter filter, List<Object> values) {
+        String sql = " WHERE first_at>=? AND first_at<?";
+        values.add(filter.from);
+        values.add(filter.to);
+        if (filter.device != null) {
+            sql += " AND device_id=?";
+            values.add(filter.device);
+        }
+        if (filter.loop != null) {
+            sql += " AND loop_no=?";
+            values.add(filter.loop);
+        }
+        return sql + switch (filter.view) {
+            case "active" -> " AND recovered_at IS NULL";
+            case "unconfirmed" -> " AND confirmed_at IS NULL";
+            default -> "";
+        };
+    }
+
+    public List<Alarm> alarms(Filter filter, int limit, long offset) {
+        var args = new ArrayList<>();
+        String clause = where(filter, args);
+        args.add(limit);
+        args.add(offset);
+        return tx(c -> query(c, "SELECT * FROM sim_alarm" + clause + " ORDER BY first_at DESC,alarm_id DESC LIMIT ? OFFSET ?",
+                OperationStore::alarm, args.toArray()));
+    }
+
+    public List<Stats> stats(Filter filter) {
+        var args = new ArrayList<>();
+        String clause = where(filter, args);
+        return tx(c -> query(c, """
+                SELECT device_id, COUNT(*), SUM(CASE WHEN recovered_at IS NULL THEN 1 ELSE 0 END),
+                SUM(CASE WHEN confirmed_at IS NULL THEN 1 ELSE 0 END) FROM sim_alarm
+                """ + clause + " GROUP BY device_id ORDER BY device_id",
+                r -> new Stats(r.getString(1), r.getLong(2), r.getLong(3), r.getLong(4)), args.toArray()));
+    }
+
+    private static Control control(ResultSet r) throws SQLException {
+        return new Control(r.getString("request_id"), r.getString("device_id"), r.getString("command_name"),
+                r.getString("actor"), r.getLong("started_at"), r.getObject("finished_at", Long.class),
+                r.getString("outcome"), r.getString("request_frame"), r.getString("response_frame"));
+    }
+
+    public Control control(String request) {
+        var records = tx(c -> query(c, "SELECT * FROM sim_control WHERE request_id=?", OperationStore::control, request));
+        return records.isEmpty() ? null : records.getFirst();
+    }
+
+    public List<Control> controls(String device, int limit, long offset) {
+        return tx(c -> query(c, "SELECT * FROM sim_control WHERE device_id=? ORDER BY started_at DESC,request_id DESC LIMIT ? OFFSET ?",
+                OperationStore::control, device, limit, offset));
+    }
+
+    public void begin(String id, String device, String action, String frame) {
+        tx(c -> update(c, """
+                INSERT INTO sim_control(request_id,device_id,command_name,actor,started_at,outcome,request_frame)
+                VALUES(?,?,?,'admin',?,'PENDING',?)
+                """, id, device, action, System.currentTimeMillis(), frame));
+    }
+
+    public Control finish(String id, String outcome, String response) {
+        tx(c -> update(c, "UPDATE sim_control SET outcome=?,response_frame=?,finished_at=? WHERE request_id=? AND outcome='PENDING'",
+                outcome, response, System.currentTimeMillis(), id));
+        return control(id);
+    }
+}

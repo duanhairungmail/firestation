@@ -31,6 +31,9 @@ class Gateway:
         self.port = port
         self.trace = trace
         self.runner = runner if runner is not None else ScenarioRunner(case)
+        self.topics = [prefix + "down" for prefix in LINES.values()]
+        if runner is not None:
+            self.topics.extend(prefix + "ops/down" for prefix in LINES.values())
         self.ready = False
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="gateway-03",
                                   clean_session=True, protocol=mqtt.MQTTv311)
@@ -43,12 +46,12 @@ class Gateway:
     def on_connect(self, client, userdata, flags, reason, properties):
         if reason.is_failure or flags.session_present:
             raise ConnectionError("CONNACK")
-        client.subscribe([(prefix + "down", 0) for prefix in LINES.values()])
+        client.subscribe([(topic, 0) for topic in self.topics])
 
     def on_subscribe(self, client, userdata, mid, reasons, properties):
-        if [code.value for code in reasons] != [0, 0]:
+        if [code.value for code in reasons] != [0] * len(self.topics):
             raise ConnectionError("SUBACK")
-        self.trace.record("SUBACK", topics=[prefix + "down" for prefix in LINES.values()], qos=0)
+        self.trace.record("SUBACK", topics=self.topics, qos=0)
         self.ready = True
 
     def on_message(self, client, userdata, message):

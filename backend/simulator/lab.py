@@ -39,7 +39,8 @@ def wait_for(check, timeout=20):
 def _runtime_grants(secrets_by_mode):
     """按表生成运行账号授权，避免库名下划线被当作通配符。"""
     config_tables = ('station', 'device', 'bus', 'gateway', 'device_loop', 'point_definition')
-    runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event')
+    runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event',
+                      'sim_alarm', 'sim_alarm_log', 'sim_control')
     grants = []
     for mode, secret in secrets_by_mode.items():
         user = f"'station_{mode}'@'localhost'"
@@ -50,6 +51,10 @@ def _runtime_grants(secrets_by_mode):
                 rights += ', INSERT'
             if table == 'latest_block':
                 rights += ', UPDATE (block_seq, sample_id)'
+            if table == 'sim_alarm':
+                rights += ', UPDATE (active_key,last_at,occurrences,last_batch,last_frame,confirmed_at,confirmed_by,recovered_at)'
+            if table == 'sim_control':
+                rights += ', UPDATE (finished_at,outcome,response_frame)'
             grants.append(f"GRANT {rights} ON firestation_sim_{mode}.{table} TO {user};")
     return '\n'.join(grants)
 
@@ -114,7 +119,8 @@ def mysql(*, allow_restart=False):
                         raise RuntimeError('MySQL 启动失败，请查看 target/mysql-p01.log')
                     return sql('SELECT 1;', check=False).returncode == 0
                 wait_for(ready)
-                ddl = '\n'.join((ROOT / f).read_text(encoding='utf-8') for f in ('db/mysql/02.sql', 'db/02-seed.sql'))
+                ddl = '\n'.join((ROOT / f).read_text(encoding='utf-8') for f in
+                                ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql'))
                 for mode in ('sc', 's', 'c'):
                     db = 'firestation_sim_' + mode
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)
@@ -159,7 +165,7 @@ class Client:
     def call(self, path, method='GET', data=None, status=200):
         conn = http.client.HTTPConnection(HOST, self.port, timeout=5)
         try:
-            conn.request(method, '/api/v1/' + path, json.dumps(data) if data else None,
+            conn.request(method, '/api/v1/' + path, json.dumps(data) if data is not None else None,
                          {'Cookie': self.cookie, 'Content-Type': 'application/json'})
             response = conn.getresponse()
             raw = response.read()

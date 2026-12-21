@@ -110,7 +110,7 @@ public final class StationController {
         try { session.invalidate(); } catch (IllegalStateException alreadyClosed) { /* 另一请求已退出 */ }
     }
 
-    private static String authorize(HttpServletRequest request, String... names) {
+    static String authorize(HttpServletRequest request, String... names) {
         var session = request.getSession(false);
         if (remaining(session) == 0) {
             invalidate(session);
@@ -124,7 +124,7 @@ public final class StationController {
         return (String) request.getAttribute("requestTraceId");
     }
 
-    private static long number(HttpServletRequest request, String key, long fallback) {
+    static long number(HttpServletRequest request, String key, long fallback) {
         String text = request.getParameter(key);
         if (text == null) return fallback;
         try {
@@ -135,13 +135,13 @@ public final class StationController {
         }
     }
 
-    private static int limit(HttpServletRequest request) {
+    static int limit(HttpServletRequest request) {
         long size = number(request, "limit", 20);
         if (size < 1 || size > 100) throw badRequest();
         return (int) size;
     }
 
-    private static Integer loop(HttpServletRequest request) {
+    static Integer loop(HttpServletRequest request) {
         if (request.getParameter("loopNo") == null) return null;
         long value = number(request, "loopNo", 0);
         if (value < 1 || value > 6) throw badRequest();

@@ -75,7 +75,7 @@ public final class FrameValidator {
     }
 
     // Modbus CRC 只覆盖末尾校验字之前的数据。寄存器高字节在前，CRC 则低字节在前。
-    private static int crc16(byte[] frame) {
+    static int crc16(byte[] frame) {
         int crc = 0xffff;
         for (int i = 0; i < frame.length - 2; i++) {
             crc ^= Byte.toUnsignedInt(frame[i]);

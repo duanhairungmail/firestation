@@ -51,6 +51,10 @@ def configure(root, port):
         '{allow, {client, "firestation-W-SC"}, publish, ["firetopic/sim-a/down","firetopic/sim-b/down"]}.\n'
         '{allow, {client, "gateway-03"}, subscribe, ["firetopic/sim-a/down","firetopic/sim-b/down"]}.\n'
         '{allow, {client, "gateway-03"}, publish, ["firetopic/sim-a/up","firetopic/sim-b/up","firetopic/sim-x/up"]}.\n'
+        '{allow, {client, "firestation-W-SC"}, subscribe, ["firetopic/sim-a/ops/up","firetopic/sim-b/ops/up"]}.\n'
+        '{allow, {client, "firestation-W-SC"}, publish, ["firetopic/sim-a/ops/down","firetopic/sim-b/ops/down"]}.\n'
+        '{allow, {client, "gateway-03"}, subscribe, ["firetopic/sim-a/ops/down","firetopic/sim-b/ops/down"]}.\n'
+        '{allow, {client, "gateway-03"}, publish, ["firetopic/sim-a/ops/up","firetopic/sim-b/ops/up"]}.\n'
         '{deny, all}.\n')
     # 对照发行包 bin/emqx.cmd 的 console 路径，直接持有 erl 子进程句柄。
     # 测试结束只回收自己的进程，不调用系统服务、全局 taskkill 或远端管理接口。
