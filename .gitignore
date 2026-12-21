@@ -31,6 +31,7 @@ node_modules/
 !/backend/tests/audit-browser.mjs
 !/backend/tests/integration.py
 !/backend/tests/integration.mjs
+!/backend/tests/operations-ui.mjs
 /backend/src/test/**/*
 !/backend/src/test/**/
 !/backend/src/test/**/*AuditTest.java

@@ -57,7 +57,7 @@ async function logout() {
 <template>
   <Dashboard v-if="station" :initial="station" @logout="logout" @changed="expired" />
   <div v-else class="lt online login-screen">
-    <header><Brand/><span class="demo">站端监测 · 只读</span></header><Substation/>
+    <header><Brand/><span class="demo">站端监测</span></header><Substation/>
     <form id="login" @submit.prevent="login">
       <h2>站端登录</h2>
       <label>账号<input id="user" v-model="account" autocomplete="username" required></label>

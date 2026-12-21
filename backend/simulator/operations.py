@@ -1,9 +1,13 @@
 """临时运行整套模拟后端。--serve 打开设备面板，默认执行 HTTP + MQTT + MySQL 回归。"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import json
+import os
+import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from uuid import uuid4
 
 from broker import broker
@@ -134,6 +138,43 @@ def check(db, port, runner):
         print("PASS 同库重启、历史流水、再次触发、测试控制后独立状态恢复", flush=True)
 
 
+def open_client(port):
+    # 使用当前临时站的端口。口令只在终端显示，不拼到地址或启动参数。
+    if '--desktop' in sys.argv:
+        frontend = ROOT.parent / 'frontend'
+        subprocess.Popen([frontend / 'node_modules/electron/dist/electron.exe', frontend],
+                         cwd=frontend, env=dict(os.environ, FIRE_HTTP_PORT=str(port)))
+    else:
+        webbrowser.open(f'http://127.0.0.1:{port}/')
+
+
+def check_ui(api, runner):
+    # 测试进程通过匿名管道改变内存设备。站端没有供网页注入异常的接口。
+    with subprocess.Popen(['node', ROOT / 'tests/operations-ui.mjs'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True, encoding='utf-8') as process:
+        watchdog = threading.Timer(180, process.kill)
+        watchdog.start()
+        try:
+            print(json.dumps(dict(port=api.port, password=ADMIN)), file=process.stdin, flush=True)
+            for line in process.stdout:
+                if not line.startswith('INJECT '):
+                    print(line, end='', flush=True)
+                    continue
+                changes = json.loads(line[7:])
+                for name, fields in changes.items():
+                    if name == 'C-A' and 'replay' in fields:
+                        runner.devices[name].replay = fields.pop('replay')
+                    if fields:
+                        runner.inject(name, **fields)
+                print('OK', file=process.stdin, flush=True)
+            if process.wait():
+                raise RuntimeError('前端联调测试失败')
+        finally:
+            watchdog.cancel()
+            if process.poll() is None:
+                process.kill()
+
+
 def main():
     runner = DeviceRunner()
     trace = TraceRecorder(TARGET / f"operations-{time.time_ns()}.jsonl")
@@ -143,11 +184,15 @@ def main():
         if "--serve" in sys.argv:
             from panel import Panel, tk
             with station(db, port) as api:
-                print(f"临时模拟站 http://127.0.0.1:{api.port}/api/v1/  admin 临时口令 {ADMIN}", flush=True)
+                print(f"临时模拟站 http://127.0.0.1:{api.port}/  admin 临时口令 {ADMIN}", flush=True)
                 print("关闭模拟器面板将停止站端并释放临时库。", flush=True)
                 root = tk.Tk()
                 Panel(root, runner, gw)
+                root.after(100, lambda: open_client(api.port))
                 root.mainloop()
+        elif "--test-ui" in sys.argv:
+            with pumping(gw), station(db, port) as api:
+                check_ui(api, runner)
         else:
             with pumping(gw):
                 check(db, port, runner)

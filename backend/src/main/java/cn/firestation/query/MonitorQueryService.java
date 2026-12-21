@@ -13,6 +13,7 @@ import cn.firestation.storage.SampleWriter;
 import cn.firestation.storage.SampleWriter.Batch;
 import cn.firestation.storage.SampleWriter.Filter;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -25,6 +26,9 @@ import java.util.stream.Collectors;
 public final class MonitorQueryService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MonitorQueryService.class);
     private final StationCatalog catalog;
+    // 固定帧站和交互站都标记为 simulation，客户端需要单独区分操作能力。
+    @Value("${simulation.operations-enabled:false}")
+    private boolean operationsEnabled;
     private final PollCoordinator coordinator;
     private final SampleWriter writer;
     private final PageTokens tokens = new PageTokens();
@@ -43,7 +47,7 @@ public final class MonitorQueryService {
     public record BlockStatus(String busId, String deviceId, String module, int slave, String block,
                               String profile, List<Integer> loops, String freshSampleId) {}
     public record StationView(String requestTraceId, long serverTime, String stationId, String name,
-                              String mode, String timeZone, boolean simulation, String runId,
+                              String mode, String timeZone, boolean simulation, boolean operationsEnabled, String runId,
                               List<String> modules, String brokerState, String storageState,
                               Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines) {}
     public record Page<T>(String requestTraceId, long serverTime, List<T> items, String nextCursor) {}
@@ -71,7 +75,7 @@ public final class MonitorQueryService {
         // 版本 2 台账没有站名列，使用唯一站号作显示名。时区已由 SampleStore.verify 核验。
         // 存储状态表示采集是否暂停。即使故障期间读库失败，站点接口仍能提供暂停线路。
         return new StationView(trace, System.currentTimeMillis(), config.id(), config.id(), config.mode(),
-                "Asia/Shanghai", config.simulation(), coordinator.runId(), catalog.modules(), broker(status),
+                "Asia/Shanghai", config.simulation(), operationsEnabled, coordinator.runId(), catalog.modules(), broker(status),
                 status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines());
     }
 

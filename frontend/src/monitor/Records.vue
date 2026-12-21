@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { devicePath, labels, message, request, time, type Frame, type Page, type Point, type Reading } from './api'
+import { downloadCsv } from './csv'
 
 const Trend = defineAsyncComponent(() => import('../Trend.vue'))
 const props = defineProps<{device: string, target: 'frames' | {block: string, point: Point}, serverOffset: number}>()
@@ -76,19 +77,10 @@ function recent(hours: number) {
 }
 function exportPage() {
   if (!target || !page.value) return
-  const escape = (value: unknown) => {
-    const text = String(value ?? '')
-    const safe = typeof value === 'string' && /^[\s=+@-]/.test(text) ? "'" + text : text
-    return '"' + safe.replaceAll('"','""') + '"'
-  }
   const info = [props.device, target.block, target.point.scopeNo || '', title, from.value, to.value, page.value.requestTraceId]
-  const csv = [['设备','区块','回路','指标','起点 UTC+8','终点不含 UTC+8','查询号',...columns],
-    ...rows.value.map(row => [...info,...row])].map(row => row.map(escape).join(',')).join('\r\n')
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob(['\uFEFF',csv], {type:'text/csv;charset=utf-8'}))
-  link.download = props.device + '-' + title + '-第' + cursors.value.length + '页.csv'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  downloadCsv(props.device + '-' + title + '-第' + cursors.value.length + '页.csv', [
+    ['设备','区块','回路','指标','起点 UTC+8','终点不含 UTC+8','查询号',...columns],
+    ...rows.value.map(row => [...info,...row])])
 }
 if (target) recent(24)
 else load()

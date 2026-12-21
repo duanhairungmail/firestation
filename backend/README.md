@@ -2,7 +2,7 @@
 
 后端可选启用[模拟告警与设备控制](operations.md)。独立联调入口使用临时数据库和隔离的 MQTT 操作主题，下文默认启动流程仍为只读采集。
 
-JAR 根路径已接入新版 Vue 只读前端。构建需要 Node 和 frontend 的锁定依赖。新版登录、历史、临时站启动和联合测试见 [前后端联调](../README.md)。正式入口为 `/`。默认 JAR 不发布旧的 prototype、smoke 和 current 页面。仅复现历史原型测试时在 Maven 构建命令追加 `-Plegacy-audit`，复现后重新执行默认构建。
+JAR 根路径已接入新版 Vue 前端。正式页面按站端能力启用模拟告警与控制。构建需要 Node 和 frontend 的锁定依赖。新版登录、历史、临时站启动和联合测试见 [前后端联调](../README.md)。正式入口为 `/`。默认 JAR 不发布旧的 prototype、smoke 和 current 页面。仅复现历史原型测试时在 Maven 构建命令追加 `-Plegacy-audit`，复现后重新执行默认构建。
 
 这里是单站只读原型。Java 21 进程从固定的站点配置生成读计划，使用独立 MQTT 服务和 MySQL 模拟库。登录、查询和退出都不会触发设备操作。
 

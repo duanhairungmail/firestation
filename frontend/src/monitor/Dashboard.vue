@@ -6,10 +6,47 @@ import Substation from '../Substation.vue'
 import LivePanel from './LivePanel.vue'
 import Records from './Records.vue'
 import Management, { type Section } from './Management.vue'
+import AlarmCenter, { type View } from './AlarmCenter.vue'
+import DeviceControls from './DeviceControls.vue'
+import { alarmName, scope, states, useOperations, useSound, type Alarm } from './operations'
 
 const props = defineProps<{initial: Station}>()
 const emit = defineEmits<{ logout: [], changed: [] }>()
 const station = ref(props.initial)
+const ops = useOperations(props.initial)
+const {enabled, snapshot, ready, state, events, limit} = ops
+const {enabled:soundOn, ringing, error:soundError, activate} = useSound(ops)
+const center = ref<{view:View, device:string}>()
+const controls = ref<Device>()
+const warning = computed(()=>{
+  if (!ready.value) return (ops.error.value || '告警状态待核') + (snapshot.value?'，保留上次告警':'')
+  return snapshot.value?.status.filter(s=>s.state!=='VALID').map(s=>s.deviceId+' '+(states[s.state]||s.state)).join('、') || ''
+})
+function alarms(view:View='active', device='') {
+  if (!enabled) {
+    section.value = view==='stats'?'alarmStats':'alarms'
+    return
+  }
+  section.value = undefined
+  center.value = {view,device}
+}
+function locate(a:Alarm) {
+  center.value = undefined
+  records.value = undefined
+  selected.value = ''
+  switchModule(a.module)
+  openDevice(a.deviceId,a.loopNo||1)
+}
+function deviceSummary(id:string) {
+  const active = events(id)
+  if (!active.length) return state(id)==='VALID'?'无活动告警':'告警待核'
+  // 同一批次的顺序由事件编号决定，卡片必须优先露出火警，故障单独计数。
+  const faults = active.filter(a=>a.type.startsWith('FAULT_'))
+  return [
+    active.filter(a=>!a.type.startsWith('FAULT_')).map(a=>a.loopNo ? scope(a)+'越限' : alarmName(a)).join('、'),
+    faults.length ? alarmName(faults[0]) + (faults.length>1?' 等 '+faults.length+' 项故障':'') : ''
+  ].filter(Boolean).join(' · ')
+}
 let syncedAt = performance.now()
 const module = ref<Module>(station.value.modules.includes('current') && location.hash === '#current'
   ? 'current' : station.value.modules[0])
@@ -18,6 +55,10 @@ const keyword = ref('')
 const cursors = ref([''])
 const next = ref<string | null>(null)
 const selected = ref('')
+const categories = computed(()=>[
+  {name:'报警信息', color:'hot', items:events(selected.value).filter(a=>!a.type.startsWith('FAULT_'))},
+  {name:'设备故障', color:'warning', items:events(selected.value).filter(a=>a.type.startsWith('FAULT_'))}
+])
 const loop = ref(1)
 const devices = ref<Latest[]>([])
 const detail = computed(() => selected.value ? devices.value[0] : undefined)
@@ -196,24 +237,36 @@ async function fullscreen(){
 refresh()
 </script>
 <template>
-<div class="lt online">
+<div class="lt online" :class="{interactive:enabled}">
 <header>
   <Brand/>
   <nav>
     <button :class="{on:!selected&&!list}" @click="home()"><ico n="grid"/>实时监测</button>
-    <button id="alarm-nav" aria-label="告警中心" @click="section='alarms'"><ico n="bell"/>告警中心<small class="pending">暂未开放</small></button>
+    <button id="alarm-nav" aria-label="告警中心" @click="alarms()"><ico n="bell"/>告警中心<small v-if="!enabled" class="pending">暂未开放</small>
+      <b v-else class="alarm-count" :class="{lit:snapshot?.active.length}">{{snapshot?.active.length??'—'}}</b>
+    </button>
     <button :class="{on:!!selected&&!records}" :disabled="!focus" @click="focus&&openDevice(focus.deviceId,loop);records=undefined"><ico n="server"/>设备详情</button>
     <button :class="{on:records&&records!=='frames'}" :disabled="!active||!!records" @click="historyForFocus"><ico n="chart"/>历史报表</button>
     <button :class="{on:!selected&&list}" @click="home(true)"><ico n="server"/>设备台账</button>
     <button id="admin-nav" @click="section='site'"><ico n="settings"/>系统管理</button>
   </nav>
-  <div class="headright"><span class="demo">{{station.simulation?'模拟站':'站端'}} · 只读</span>
+  <div class="headright"><span class="demo">{{station.simulation?'模拟站':'站端'}} · {{enabled?'联调':'只读'}}</span>
     <time>{{time(station.serverTime).slice(11,19)}}</time>
     <button id="logout" @click="emit('logout')">退出登录</button>
     <button class="icon" title="切换全屏" aria-label="切换全屏" @click="fullscreen"><ico n="full"/></button>
   </div>
 </header>
 <main>
+  <div v-if="enabled" class="ops-strip">
+    <button :class="snapshot?.active.length?'hot':'blue'" @click="alarms()"><ico n="bell"/>全站活动 {{snapshot?.active.length??'—'}}</button>
+    <button class="warning" @click="alarms('unconfirmed')">未确认 {{snapshot?.unconfirmed??'—'}}</button>
+    <button @click="alarms('stats')">告警统计</button>
+    <span role="status" class="warning" v-if="warning">{{warning}}</span>
+    <span class="spacer"></span>
+    <span v-if="soundError" role="alert">{{soundError}}</span>
+    <button id="sound" :class="{hot:ringing}" :aria-pressed="soundOn" title="仅在本页可见时提醒活动且未确认的告警" @click="activate()">{{soundOn?'本机静音':'启用本机声音'}}</button>
+    <button @click="activate(true)">试听</button>
+  </div>
   <section v-if="!selected" class="summary">
     <Substation/>
     <div class="site"><strong :title="station.name">{{station.name}}</strong>
@@ -253,7 +306,7 @@ refresh()
         <template v-if="records && records!=='frames'">
           <span class="spacer"></span>
           <button @click="section='stats'">设备统计</button>
-          <button @click="section='alarmStats'">设备告警统计 <small class="pending">暂未开放</small></button>
+          <button @click="alarms('stats',selected)">设备告警统计 <small v-if="!enabled" class="pending">暂未开放</small></button>
         </template>
         <template v-if="detail&&!records">
           <button v-for="no in loops(detail)" :key="no" :class="{active:loop===no}" @click="loop=no">{{no}} 路</button>
@@ -268,10 +321,37 @@ refresh()
           <div class="detail-data">
             <div class="bar controls">
               <button @click="section='parameters'">设备参数</button>
-              <button v-if="current" disabled>回路设置</button>
-              <template v-else><button disabled>消音</button><button disabled>复位</button><button disabled>自检</button></template>
-              <button disabled>告警确认</button><small class="pending">设备参数与控制暂未开放</small>
+              <template v-if="enabled">
+                <button @click="alarms('unconfirmed',selected)">告警确认</button>
+                <button @click="alarms('history',selected)">告警记录</button>
+                <button class="active" @click="controls=detail">设备控制</button>
+                <small class="pending">设备参数暂未开放</small>
+              </template>
+              <template v-else>
+                <button v-if="current" disabled>回路设置</button>
+                <template v-else><button disabled>消音</button><button disabled>复位</button><button disabled>自检</button></template>
+                <button disabled>告警确认</button><small class="pending">设备参数与控制暂未开放</small>
+              </template>
             </div>
+            <section v-if="enabled" class="panel signal-panel">
+              <div class="bar">
+                <h3>活动告警 · {{snapshot?events(selected).length:'—'}}</h3>
+                <b :class="state(selected)==='VALID'?'FRESH':'warning'">{{states[state(selected)] || state(selected)}}</b>
+                <small>最近有效 {{time(snapshot?.status.find(s=>s.deviceId===selected)?.lastValidAt??null)}}</small>
+                <span class="spacer"></span><button @click="alarms('active',selected)">查看全部</button>
+              </div>
+              <div v-if="current" class="bar"><button v-for="n in loops(detail)" :key="n" :class="{hot:limit(selected,n)}" @click="loop=n">
+                {{n}} 路 · {{limit(selected,n)?'越限':state(selected)!=='VALID'?'待核':leakage(detail,n)?.enabled===false?'停用':'无越限'}}
+              </button></div>
+              <template v-for="category in categories" :key="category.name">
+                <small v-if="category.items.length">{{category.name}}　显示 {{Math.min(5,category.items.length)}} / {{category.items.length}}</small>
+                <div v-for="a in category.items.slice(0,5)" :key="a.alarmId" class="signal-line">
+                  <b :class="category.color">{{scope(a)}} · {{alarmName(a)}}</b>
+                  <span>{{time(a.firstAt)}}　{{a.confirmedAt?'已确认':'未确认'}}</span>
+                </div>
+              </template>
+              <small v-if="!events(selected).length">{{deviceSummary(selected)}}</small>
+            </section>
             <section class="panel" v-for="b in detail.blocks" :key="b.block" :data-block="b.block">
               <div class="bar">
                 <h3>{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
@@ -286,7 +366,7 @@ refresh()
                   <th v-else>{{current ? '十六进制' : '读数'}}</th>
                   <th>依据</th><th>查询</th></tr></thead>
                 <tbody><tr v-for="p in b.reading.points.filter(p=>!p.scopeNo || p.scopeNo===loop)" :key="p.metric" :data-metric="p.metric">
-                  <td>{{labels[p.metric] || p.metric}}</td><td>{{p.raw ?? '—'}}</td>
+                  <td :class="{hot:enabled&&p.metric==='totalLeakage'&&limit(selected,loop)}">{{labels[p.metric] || p.metric}}</td><td>{{p.raw ?? '—'}}</td>
                   <template v-if="b.block==='C72'"><td>{{p.legacyValue ?? '—'}} {{p.legacyUnit}}</td><td>{{p.protocolValue ?? '—'}}</td><td>{{p.enabled ? '启用' : '停用'}}</td></template>
                   <td v-else>{{p.hex ?? p.value ?? '—'}} {{p.unit}}</td>
                   <td>{{p.source}}</td>
@@ -310,7 +390,7 @@ refresh()
         <div class="bar"><h2>设备台账</h2><small class="pending">编辑暂未开放</small></div>
         <table><thead><tr><th>设备名称</th><th>编号</th><th>总线 / 从站</th><th>采集时效</th><th>操作</th></tr></thead>
           <tbody><tr v-for="d in shown" :key="d.deviceId" :class="{picked:d===focus}" @click="selectCard(d)">
-            <td>{{d.name}}</td><td>{{d.deviceId}}</td><td>{{d.busId}} / {{d.slaveAddr}}</td>
+            <td>{{d.name}}<div v-if="enabled" :class="{hot:events(d.deviceId).length}">{{deviceSummary(d.deviceId)}}</div></td><td>{{d.deviceId}}</td><td>{{d.busId}} / {{d.slaveAddr}}</td>
             <td><div v-for="b in d.blocks" :class="b.freshness">{{b.block}} · {{labels[b.freshness]}}</div></td>
             <td><button class="link" @click.stop="openDevice(d.deviceId)">详情 ›</button></td>
           </tr></tbody>
@@ -323,15 +403,19 @@ refresh()
             <button class="device-heading link" @click.stop="openDevice(d.deviceId)">详情 <ico n="right"/></button>
           </div>
           <div class="code">{{d.deviceId}}　·　{{d.busId}} / 从站 {{d.slaveAddr}}</div>
+          <div v-if="enabled" class="signal-line">
+            <button :class="events(d.deviceId).length?'hot':'blue'" @click.stop="alarms('active',d.deviceId)">{{deviceSummary(d.deviceId)}}</button>
+            <small :class="state(d.deviceId)==='VALID'?'FRESH':'warning'">{{states[state(d.deviceId)] || state(d.deviceId)}}</small>
+          </div>
           <section v-for="b in d.blocks" :key="b.block" class="block">
             <div class="row stamp"><span>{{b.block}}</span><span class="state" :class="b.freshness" :title="b.reason||''">
               <i class="dot"></i>{{labels[b.freshness]}}</span>
               <span class="fill"></span><small :title="time(b.reading.receivedAt)">{{time(b.reading.receivedAt).slice(11,19)||'—'}}</small>
             </div>
             <div v-if="b.block==='C72'" class="loops">
-              <button v-for="no in loops(d)" :key="no" class="loop-tile circuit" :class="{selected:d===focus&&no===loop}"
+              <button v-for="no in loops(d)" :key="no" class="loop-tile circuit" :class="{selected:d===focus&&no===loop,red:limit(d.deviceId,no)}"
                 @click.stop="openDevice(d.deviceId,no)" @focus="selectCard(d,no)" @mouseenter="selectCard(d,no)">
-                <span>{{no}} 路 {{leakage(d,no)?.enabled===false?'· 停用':''}}</span>
+                <span>{{no}} 路 {{limit(d.deviceId,no)?'· 越限':leakage(d,no)?.enabled===false?'· 停用':''}}</span>
                 <b>{{leakage(d,no)?.raw??'—'}}</b><small>{{d.loopLocations[no]||'位置未配置'}}</small>
               </button>
             </div>
@@ -370,7 +454,7 @@ refresh()
     </aside>
   </div>
   <footer class="wrap">
-    <span>{{current?'总泄漏电流显示原始字，倍率、单位及状态位待核。':'告警与故障判定暂未开放。'}}时效按区块独立判定。</span>
+    <span>{{enabled?'模拟告警与控制仅供联调。':current?'总泄漏电流显示原始字，倍率、单位及状态位待核。':'告警与故障判定暂未开放。'}}时效按区块独立判定。</span>
     <button v-if="!current" class="link" @click="section='power'">电源管理 <small class="pending">暂未开放</small></button>
     <span>站点快照 {{time(station.serverTime).slice(0,19)}} (UTC+8)</span>
     <div class="row" v-if="!records">
@@ -380,6 +464,9 @@ refresh()
   </footer>
 </main>
 <Management v-if="section" :initial="section" :station="station" :module="module" :device="focus" :loop="loop"
-  :error="error" @close="section=undefined" @ledger="home(true)"/>
+  :error="error" @close="section=undefined" @ledger="home(true)" @alarms="alarms($event)"/>
+<AlarmCenter v-if="center" :initial="center.view" :device="center.device" :station="station" :revision="snapshot?.active" :warning="warning"
+  @close="center=undefined" @changed="ops.refresh" @device="locate"/>
+<DeviceControls v-if="controls" :device="controls" :state="state(controls.deviceId)" @changed="ops.refresh" @close="controls=undefined"/>
 </div>
 </template>

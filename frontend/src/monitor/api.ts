@@ -5,6 +5,7 @@ export interface Station {
   runId: string
   timeZone: string
   simulation: boolean
+  operationsEnabled?: boolean
   serverTime: number
   modules: Module[]
   brokerState: string
@@ -105,7 +106,8 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload() })
 
 // 响应只能缩短已有会话。注销、替换会话和页面切换均取消在途请求。
 export async function request<T>(path: string, signal?: AbortSignal, method = 'GET', body?: object): Promise<T> {
-  const login = method === 'POST'
+  // 只有登录返回 204 并替换会话，告警确认和设备控制均返回业务数据。
+  const login = method === 'POST' && path === 'session'
   const start = performance.now()
   const timeout = AbortSignal.timeout(10000)
   const combined = AbortSignal.any([lifetime.signal, timeout, ...(signal ? [signal] : [])])

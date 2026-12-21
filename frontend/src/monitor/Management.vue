@@ -11,7 +11,12 @@ export type Section = keyof typeof titles
 const props = defineProps<{
   initial: Section, station: Station, module: Module, device?: Latest, loop: number, error: string
 }>()
-const emit = defineEmits<{close: [], ledger: []}>()
+const emit = defineEmits<{close: [], ledger: [], alarms:['history'|'stats']}>()
+const enabled = props.station.simulation && props.station.operationsEnabled
+function select(key:Section) {
+  if (enabled && (key==='alarms' || key==='alarmStats')) emit('alarms',key==='alarms'?'history':'stats')
+  else tab.value=key
+}
 const dialog = ref<HTMLDialogElement>()
 const tab = ref<Section>(props.initial)
 const current = computed(() => props.module === 'current')
@@ -33,7 +38,7 @@ const pending = computed<Partial<Record<Section, Preview>>>(() => ({
   parameters: {
     fields: current.value ? ['I0 设置','IR 设置','开路设置','过压设置','欠压设置','温湿度设置','设备时间']
       : ['基础信息','设置参数','告警参数','工厂参数'],
-    actions: current.value ? ['读取','设置','回路设置','告警清除'] : ['读取','设置','消音','复位','自检']
+    actions: enabled ? ['读取','设置'] : current.value ? ['读取','设置','回路设置','告警清除'] : ['读取','设置','消音','复位','自检']
   },
   io: { fields:['输出端口','关联设备','输出状态'], actions:['设备选型','切换输出','保存'] },
   settings: { fields:['用户管理','采集任务周期','告警阈值','报警设置'], actions:['新增用户','保存','暂停采集','数据备份','数据还原','软件升级'] },
@@ -57,8 +62,8 @@ const preview = computed(() => pending.value[tab.value])
   </div>
   <div class="management-body">
     <div class="sections" aria-label="管理菜单">
-      <button v-for="key in menus" :key="key" :aria-current="tab===key?'page':undefined" @click="tab=key">
-        {{titles[key]}}<small v-if="key in pending">暂未开放</small>
+      <button v-for="key in menus" :key="key" :aria-current="tab===key?'page':undefined" @click="select(key)">
+        {{titles[key]}}<small v-if="key in pending && !(enabled && (key==='alarms'||key==='alarmStats'))">暂未开放</small>
       </button>
     </div>
     <section class="management-content" :key="tab">
@@ -93,7 +98,8 @@ const preview = computed(() => pending.value[tab.value])
         <table><thead><tr><th>模块</th><th>配置设备数</th><th>采集区块数</th></tr></thead>
           <tbody><tr v-for="row in totals" :key="row.module"><td>{{labels[row.module]}}</td><td>{{row.devices}}</td><td>{{row.blocks}}</td></tr></tbody>
         </table>
-        <p class="pending">按预警、火警和故障状态统计暂未开放</p>
+        <button v-if="enabled" class="link" @click="select('alarmStats')">查看设备告警统计</button>
+        <p v-else class="pending">按预警、火警和故障状态统计暂未开放</p>
       </template>
       <template v-else-if="preview">
         <p v-if="tab==='parameters' && device">{{device.name}} · {{device.deviceId}} {{current?' · '+loop+' 路':''}}</p>
