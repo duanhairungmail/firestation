@@ -27,10 +27,10 @@ class TraceRecorder:
 
 class Gateway:
     """Paho 的网络循环、回调和延迟出队串行运行，切换场景时销毁整个客户端。"""
-    def __init__(self, port, case, trace):
+    def __init__(self, port, case, trace, *, runner=None):
         self.port = port
         self.trace = trace
-        self.runner = ScenarioRunner(case)
+        self.runner = runner if runner is not None else ScenarioRunner(case)
         self.ready = False
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="gateway-03",
                                   clean_session=True, protocol=mqtt.MQTTv311)

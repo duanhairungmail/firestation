@@ -39,6 +39,8 @@ node_modules/
 # 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置
 /backend/simulator/acceptance*.py
 /backend/simulator/test_*.py
+!/backend/simulator/test_devices.py
+!/backend/simulator/test_current_replay.py
 /backend/simulator/lab.py
 
 # Python 运行缓存
