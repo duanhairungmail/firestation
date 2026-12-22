@@ -7,6 +7,7 @@ import LivePanel from './LivePanel.vue'
 import DeviceCard from './DeviceCard.vue'
 import CurrentLoops from './CurrentLoops.vue'
 import ReferenceBar from './ReferenceBar.vue'
+import { useReferences } from './alarmConfig'
 import FloorPreview from './FloorPreview.vue'
 import { primary, useTrends } from './trends'
 import { describe } from './deviceStatus'
@@ -60,7 +61,8 @@ function deviceSummary(id:string) {
 let syncedAt = performance.now()
 const module = ref<Module>(station.value.modules.includes('current') && location.hash === '#current'
   ? 'current' : station.value.modules[0])
-const levels = ref<number[]>([])
+const references = useReferences(!!props.initial.alarmConfigEnabled && props.initial.modules.includes('smoke'))
+const levels = computed(()=>references.levels)
 const floor = ref<InstanceType<typeof FloorPreview>>()
 const filter = ref('')
 const keyword = ref('')
@@ -352,7 +354,7 @@ refresh()
     <span role="status" class="warning" v-if="warning">{{warning}}</span>
     <span class="spacer"></span>
     <span v-if="soundError" role="alert">{{soundError}}</span>
-    <button id="sound" :class="{hot:ringing}" :aria-pressed="soundOn" title="仅在本页可见时提醒活动且未确认的告警" @click="activate()">{{soundOn?'本机静音':'启用本机声音'}}</button>
+    <button id="sound" :class="{hot:ringing}" :aria-pressed="soundOn" title="本页可见时提醒规则允许、活动且未确认的告警" @click="activate()">{{soundOn?'本机静音':'启用本机声音'}}</button>
     <button @click="activate(true)">试听</button>
   </div>
   <section v-if="!selected" class="summary">
@@ -443,7 +445,7 @@ refresh()
               <template v-for="category in categories" :key="category.name">
                 <small v-if="category.items.length">{{category.name}}　显示 {{Math.min(5,category.items.length)}} / {{category.items.length}}</small>
                 <div v-for="a in category.items.slice(0,5)" :key="a.alarmId" class="signal-line">
-                  <b :class="category.color">{{scope(a)}} · {{alarmName(a)}}</b>
+                  <b :class="category.color" :title="a.content||undefined">{{scope(a)}} · {{alarmName(a)}}</b>
                   <span>{{time(a.firstAt)}}　{{a.confirmedAt?'已确认':'未确认'}}</span>
                 </div>
               </template>
@@ -514,7 +516,7 @@ refresh()
           @select="selectCard(d)" @detail="openDevice(d.deviceId,$event)" @alarms="alarms('active',d.deviceId)"/>
       </div>
       <div v-if="!selected" class="row pager">
-        <ReferenceBar v-if="!current" v-model="levels"/>
+        <ReferenceBar v-if="!current" :references="references"/>
         <small v-else>总泄漏电流（原始字） · 点击回路查看详情</small>
         <span class="fill"></span>
         <small>{{!devices.length && (busy || error) ? '本页 —' : '本页 '+shown.length+' / '+devices.length+' 台'}}</small>
@@ -561,7 +563,7 @@ refresh()
 </main>
 <FloorPreview ref="floor" :devices="shown" :module="module" :revision="station.networkRevision" :describe="info"
   @detail="openDevice" @locations="section='locations'"/>
-<Management v-if="section" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
+<Management v-if="section" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
   :error="error" @profile="applyProfile" @close="section=undefined" @ledger="home(true)" @alarms="alarms($event)"
   @network="homeAfterChange" @detail="managedDetail"/>
 <AlarmCenter v-if="center" :initial="center.view" :device="center.device" :alarm-id="center.alarmId" :station="station" :revision="snapshot?.active" :warning="warning"

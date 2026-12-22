@@ -22,10 +22,49 @@
 
 ## 试用顺序
 
-1. 登录后点击「试听」，按需「启用本机声音」。仅当前可见页面对活动且未确认事件发声。本机静音保留视觉提示，也不会下发设备指令。在面板选 S-A，选择火警1并勾选风扇故障。在 C-A 勾选第1、6路越限。「告警中心 → 活动告警」应出现四条独立事件。持续异常只增加次数。
+1. 登录后点击「试听」，按需「启用本机声音」。仅当前可见页面对规则允许、活动且未确认的事件发声。本机静音保留视觉提示，也不会下发设备指令。在面板选 S-A，选择火警1并勾选风扇故障。在 C-A 勾选第1、6路越限。「告警中心 → 活动告警」应出现四条独立事件。持续异常只增加次数。
 2. 点击「详情与确认 → 确认此告警」，该条退出未确认列表，仍留在活动列表。断线、重连或下发复位都不能直接解除事件。取消对应选项后，下一次有效状态才会结束该条事件。先恢复后确认也可以。历史和统计按首次发生时间查询，页面与导出使用 UTC+8。
 3. 在 S-B 下拉框选「已执行·丢回执」并点「用于下次 MQTT 控制」，再进入 S-B 的「设备详情 → 设备控制 → 设备消音 → 确认发送」。面板已静音，页面显示回执超时。点「查询此请求」或流水中的请求号核对记录，查询不会重发。面板自带的本地控制按钮仅操作内存设备，不经过后端控制流水。
 4. 选 C-A「旧系统回放」，状态应变为 PROFILE_MISMATCH，现有告警保留。回到简易模式后恢复有效采集。切换本身不代表恢复。
+
+## 站端告警配置
+
+临时站自动初始化。常驻模拟库在停站备份后，先完成[通信档案及六回路升级](README.md#六回路和文字位置)，在对应站库执行一次 [08-alarm-config.sql](db/08-alarm-config.sql)。以下是 MySQL 的最小授权示例，将库名和账号替换为本站实际值，授权后重启。每个库只运行一个站端实例。未升级的站库仍使用内置提示和本次会话参考线。
+
+```sql
+GRANT SELECT, UPDATE (level_values,revision,updated_at)
+  ON firestation_sim_sc.alarm_reference TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (threshold,template_id,sound_enabled,enabled,revision,updated_at,removed)
+  ON firestation_sim_sc.alarm_rule TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (content,revision,updated_at,removed)
+  ON firestation_sim_sc.alarm_template TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT ON firestation_sim_sc.alarm_snapshot TO 'station_sc'@'localhost';
+```
+
+登录后访问以下接口，统一加 `/api/v1`。配置接口直接返回对象或列表。所有写请求使用 JSON。创建传 revision 0，修改和删除传读取到的版本。遇到 409 应重新读取核对，避免覆盖其他客户端的更改。
+
+| 路径 | 方法和字段 |
+| --- | --- |
+| `/alarm-references` | GET、PUT。revision 和 levels，按示警至火警 2 的固定顺序传 5 个 0～65535 整数，空数组清除。单位为万颗/cc |
+| `/alarm-templates` | GET 可筛选 module、type。POST 传 module、type、revision、content |
+| `/alarm-rules` | GET 可筛选 module、deviceId、type。POST 字段见下例 |
+| `/alarm-templates/{id}`、`/alarm-rules/{id}` | GET 详情，PUT 更新，DELETE 只传 revision。规则作用对象、模板模块及类型不可修改 |
+| `/alarm-rules/preview` | POST 在规则字段上增加 words 数组。极早期 4 字，剩余电流 6 字。正常或其他信号返回空 signal，命中时返回 signal 和 policy |
+
+```json
+{
+  "revision": 0, "networkRevision": 0, "module": "smoke", "deviceId": "S-A",
+  "type": "SMOKE_LEVEL", "loopNo": 0, "threshold": 4, "enabled": true,
+  "sound": true, "templateId": null, "templateRevision": 0
+}
+```
+
+networkRevision 使用当前设备档案版本。绑定模板时同时传入模板编号和版本。模板为 1～200 字单行纯文本，可替换 `{设备}`、`{范围}`、`{信号}`（原始信号代码）和报警级别专用的 `{级别}`，共最多 4 次。
+
+- smoke 支持 SMOKE_LEVEL、WORK_ABNORMAL。报警级别按设备上报的 1～5 与 threshold 比较，大于等于时应用模板及声音选择。其余信号均为状态判定，threshold 固定为 1。current 的 CURRENT_LIMIT 绑定本机 1～6 路。两模块各支持 FAULT_0 至 FAULT_15，整机 loopNo 为 0。未知位及旧系统回放不参与判定。
+- 活动事件重复采样只更新次数和证据，首次触发时的文案、编号、阈值及声音策略随事件同事务保存。规则版本的 R 和 T 分别是规则和模板的版本，T0 表示内置文案。未命中级别门槛仍记录事件并沿用原始类型，声音关闭。禁用自定义规则则回到内置提示。
+- 同一设备、回路和类型只保留一条未删除规则。删除前需先停用，历史引用禁止删除。模板在规则或历史中被引用时也不可删除。设备仍绑定规则时按有历史的设备保护。已停用回路不会生成新越限事件。
+- 用 `告警控制联调.cmd --test` 核对接口及同库重启，用 `--test-ui` 核对浏览器和 Electron。两种测试只连接隔离模拟环境。
 
 ## 参数读写
 

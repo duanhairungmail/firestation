@@ -28,7 +28,8 @@ public final class SampleStore implements SampleWriter {
     private final SqlSessionFactory factory;
     private final PointTable points;
     private final Set<String> disabled;
-    private volatile boolean hasNetwork, hasLoops;
+    private volatile boolean hasNetwork, hasLoops, hasAlarmConfig;
+    public boolean hasAlarmConfig() { return hasAlarmConfig; }
     private final Set<SampleMapper.Binding> devices = new HashSet<>();
     private final Set<SampleMapper.Loop> loops = new HashSet<>();
 
@@ -100,6 +101,9 @@ public final class SampleStore implements SampleWriter {
     // 升级前的模拟库仍能读取原回路位置，不为每次快照重复查询元数据。
     private void detectProfiles(SqlSession session) throws SQLException {
         hasNetwork = NetworkStore.table(session.getConnection(),"network_change");
+        var c = session.getConnection();
+        hasAlarmConfig = NetworkStore.table(c,"alarm_reference") && NetworkStore.table(c,"alarm_rule")
+                && NetworkStore.table(c,"alarm_template") && NetworkStore.table(c,"alarm_snapshot");
         hasLoops = hasNetwork && NetworkStore.table(session.getConnection(),"loop_profile");
     }
 

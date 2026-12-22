@@ -107,9 +107,9 @@ function exportRows() {
     ['设备','累计事件','活动','已恢复','未确认'],
     ...stats.value.map(s=>[s.deviceId,s.total,s.active,s.total-s.active,s.unconfirmed])
   ] : [
-    ['事件编号','设备','范围','位置','类型','首次发生','末次异常','次数','确认时间','确认人','恢复时间','规则版本'],
+    ['事件编号','设备','范围','位置','类型','首次发生','末次异常','次数','确认时间','确认人','恢复时间','规则版本','告警文案','规则声音','规则编号','模板编号'],
     ...(page.value?.items??[]).map(a=>[a.alarmId,a.deviceId,scope(a),a.location,alarmName(a),time(a.firstAt),
-      time(a.lastAt),a.occurrences,time(a.confirmedAt),a.confirmedBy,time(a.recoveredAt),a.ruleVersion])
+      time(a.lastAt),a.occurrences,time(a.confirmedAt),a.confirmedBy,time(a.recoveredAt),a.ruleVersion,a.content??'',a.sound===false?'关闭':'允许',a.ruleId??'',a.templateId??''])
   ]
   downloadCsv(views[view.value]+'-UTC+8-第'+(offset.value/size+1)+'页.csv',rows)
 }
@@ -133,6 +133,8 @@ const item = computed(()=>detail.value?.alarm)
       </div>
       <p>首次发生 {{time(item.firstAt)}}　末次异常 {{time(item.lastAt)}}　共 {{item.occurrences}} 次</p>
       <p>位置 {{item.location || '—'}}　规则 {{item.ruleVersion}}　原始类型 {{item.type}}</p>
+      <p v-if="item.content" class="alarm-text">{{item.content}}</p>
+      <p v-if="item.ruleId">规则声音 {{item.sound?'允许':'关闭'}}　<span v-if="item.type.startsWith('SMOKE_LEVEL_')">提示门槛 ≥ {{item.threshold}} 级　</span>规则编号 {{item.ruleId}}</p>
       <div class="bar review" v-if="!item.confirmedAt">
         <span>未确认 · 只确认此事件，不发设备指令。</span><span class="spacer"></span>
         <button class="active" :disabled="saving" @click="confirmAlarm(item)">{{saving?'提交中…':'确认此告警'}}</button>
@@ -172,7 +174,7 @@ const item = computed(()=>detail.value?.alarm)
         <table v-if="page"><thead><tr><th>首次发生</th><th>设备 / 范围</th><th>位置</th><th>类型</th><th>次数</th><th>状态</th><th>确认人</th><th>操作</th></tr></thead>
           <tbody><tr v-for="a in page.items" :key="a.alarmId" :data-alarm="a.type">
             <td>{{time(a.firstAt).slice(0,19)}}</td><td>{{a.deviceId}} · {{scope(a)}}</td><td>{{a.location || '—'}}</td>
-            <td>{{alarmName(a)}}</td><td>{{a.occurrences}}</td><td><b :class="a.recoveredAt?'FRESH':'hot'">{{a.recoveredAt?'已恢复':'活动中'}}</b> · {{a.confirmedAt?'已确认':'未确认'}}</td>
+            <td>{{alarmName(a)}}<small class="alarm-text" v-if="a.content">{{a.content}}</small></td><td>{{a.occurrences}}</td><td><b :class="a.recoveredAt?'FRESH':'hot'">{{a.recoveredAt?'已恢复':'活动中'}}</b> · {{a.confirmedAt?'已确认':'未确认'}}</td>
             <td>{{a.confirmedBy || '—'}}</td><td><button @click="load(offset,a.alarmId)">{{a.confirmedAt?'详情':'详情与确认'}}</button></td>
           </tr></tbody>
         </table>

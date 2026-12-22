@@ -70,6 +70,7 @@
 .online .ops-heading{padding:12px 20px;border-bottom:1px solid #314d6b}
 .online .ops-body{padding:8px 20px 18px;overflow:auto;max-height:calc(90vh - 76px)}
 .online .ops-body .bar{gap:8px}
+.online .alarm-text{display:block;max-width:34em;white-space:normal;overflow-wrap:anywhere;color:#bcd7ed;margin-top:.25em}
 .online .ops-body input[type=datetime-local]{padding:6px;width:17em;max-width:100%}
 .online .ops-body .review{border:1px solid #386893;border-radius:8px;background:#102d4c;padding:10px 14px;margin:8px 0}
 .online .ops-body code,.online .ops-body small{display:block;overflow-wrap:anywhere;color:#a6c8e8;margin:5px 0}

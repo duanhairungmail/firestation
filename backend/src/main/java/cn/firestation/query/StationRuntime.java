@@ -73,6 +73,13 @@ public final class StationRuntime {
     public void stop() { live.close(); }
 
     ReentrantReadWriteLock.ReadLock readLock() { return gate.readLock(); }
+    // 规则修改与采样建档互斥，防止删除检查和事件快照之间插入新引用。
+    <T> T configureAlarm(java.util.function.Supplier<T> change) {
+        gate.writeLock().lock();
+        try { return change.get(); }
+        finally { gate.writeLock().unlock(); }
+    }
+
     MonitorQueryService query() { return live.query; }
     SimulationOperations operations() { return live.operations; }
     long revision() { return revision; }

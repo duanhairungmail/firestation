@@ -16,6 +16,11 @@ export interface Alarm {
   location: string | null
   type: string
   ruleVersion: string
+  content?: string | null
+  threshold?: number | null
+  sound?: boolean
+  ruleId?: string | null
+  templateId?: string | null
   firstAt: number
   lastAt: number
   occurrences: number
@@ -59,7 +64,7 @@ export const settingResults:Record<string,string> = {
 }
 const faults = ['气流堵塞','气流漏气','风扇故障','显示屏通信故障',
   ...Array.from({length:10},(_,i)=>'系统故障'+(i+1)), '温湿度传感器故障','电压故障']
-export function alarmName(a: Alarm) {
+export function alarmName(a: Pick<Alarm,'type'|'module'>) {
   if (a.type === 'CURRENT_LIMIT') return '回路越限'
   if (a.type === 'WORK_ABNORMAL') return '工作异常'
   if (a.type.startsWith('SMOKE_LEVEL_')) return smokeLevels[Number(a.type.slice(12))-1] || a.type
@@ -159,7 +164,7 @@ export function useSound(ops: ReturnType<typeof useOperations>) {
   const enabled = ref(false)
   const error = ref('')
   const ringing = computed(()=>enabled.value && ops.ready.value &&
-    !!ops.snapshot.value?.active.some(a=>a.confirmedAt==null))
+    !!ops.snapshot.value?.active.some(a=>a.confirmedAt==null && a.sound!==false))
   let audio: AudioContext | undefined
   let timer: number
   let oscillator: OscillatorNode | undefined

@@ -114,6 +114,76 @@ def check_parameters(api, runner):
     print("PASS 两类参数组读写、原字换算、跨线隔离、越界、冲突、去重、回读与丢回执", flush=True)
 
 
+def check_alarm_config(api, runner, alarms):
+    revision = api.call("station")["networkRevision"]
+    assert api.call("alarm-references")["levels"] == [80, 25, 0, 150, 200]
+    assert api.call("alarm-references", "PUT", dict(revision=1, levels=[]))["revision"] == 2
+    template = dict(module="smoke", type="SMOKE_LEVEL", content="{设备} {范围} 报警级别 {级别}", revision=0)
+    api.call("alarm-templates", "POST", template | dict(content="{未知}"), 400)
+    tid = api.call("alarm-templates", "POST", template)["id"]
+    tpath = "alarm-templates/" + tid
+    body = dict(module="smoke", deviceId="S-B", type="SMOKE_LEVEL", loopNo=0, threshold=4, sound=True,
+                enabled=True, templateId=tid, templateRevision=1, revision=0, networkRevision=revision)
+    for fields in [dict(type="FAULT_16"), dict(threshold=6), dict(threshold=1.5), dict(loopNo=1),
+                   dict(deviceId="C-A"), dict(extra=0)]:
+        api.call("alarm-rules", "POST", body | fields, 400)
+    api.call("alarm-rules", "POST", body | dict(networkRevision=revision-1), 409)
+    for level in [0, 3, 4, 5]:
+        result = api.call("alarm-rules/preview", "POST", body | dict(words=[999, 0, level, 0]))
+        if level:
+            assert result["policy"]["sound"] == (level >= 4)
+            assert result["policy"]["content"] == (f"S-B 整机 报警级别 {level}" if level >= 4 else "")
+        else:
+            assert not result["signal"]
+    assert not alarms()
+    rid = api.call("alarm-rules", "POST", body)["id"]
+    path = "alarm-rules/" + rid
+    api.call("alarm-rules", "POST", body, 409)
+    api.call(path, "DELETE", dict(revision=1), 409)
+    api.call(tpath, "DELETE", dict(revision=1), 409)
+    assert api.call("alarm-rules?deviceId=S-B&type=SMOKE_LEVEL") == [api.call(path)]
+    assert api.call("alarm-templates?module=smoke&type=SMOKE_LEVEL") == [api.call(tpath)]
+    runner.inject("S-B", level=4)
+    wait_for(lambda: len(alarms()) == 1)
+    event = alarms()[0]
+    assert event["ruleId"] == rid and event["content"] == "S-B 整机 报警级别 4" and event["sound"]
+    assert event["ruleVersion"] == "SIM-OPS-1/R1/T1"
+    changed = template | dict(revision=1, content="新版 {信号}")
+    api.call(tpath, "PUT", changed)
+    api.call(tpath, "PUT", changed, 409)
+    api.call(path, "PUT", body | dict(revision=1), 409)
+    body.update(revision=1, templateRevision=2, sound=False)
+    api.call(path, "PUT", body)
+    api.call(path, "PUT", body, 409)
+    wait_for(lambda: alarms()[0]["occurrences"] >= 2)
+    assert alarms()[0]["content"] == event["content"] and alarms()[0]["sound"]
+    runner.inject("S-B", level=5)
+    wait_for(lambda: alarms() and alarms()[0]["type"] == "SMOKE_LEVEL_5")
+    assert alarms()[0]["content"] == "新版 SMOKE_LEVEL_5" and not alarms()[0]["sound"]
+    runner.inject("S-B", level=0)
+    wait_for(lambda: not alarms())
+    api.call(path, "PUT", body | dict(revision=2, enabled=False, templateId=None, templateRevision=0))
+    api.call(path, "DELETE", dict(revision=3), 409)
+    api.call(tpath, "DELETE", dict(revision=2), 409)
+    assert api.call("alarms/"+event["alarmId"])["data"]["alarm"]["content"] == event["content"]
+    loop = body | dict(deviceId="C-A", module="current", type="CURRENT_LIMIT", threshold=1, loopNo=6,
+                       templateId=None, templateRevision=0, revision=0)
+    api.call("alarm-rules", "POST", loop | dict(templateId=tid, templateRevision=2), 409)
+    api.call("alarm-rules/preview", "POST", loop | dict(words=[0,0,0,0,0,64]), 400)
+    assert not api.call("alarm-rules/preview", "POST", loop | dict(words=[0,0,0,0,0,1]))["signal"]
+    assert api.call("alarm-rules/preview", "POST", loop | dict(words=[0,0,0,0,0,32]))["signal"] == "CURRENT_LIMIT"
+    unused = api.call("alarm-rules", "POST", loop | dict(enabled=False))
+    api.call("alarm-rules/"+unused["id"], "DELETE", dict(revision=1))
+    assert not api.call("alarm-rules?deviceId=C-A")
+    api.call("alarm-rules", "POST", loop)
+    runner.inject("C-A", loops=33)
+    wait_for(lambda: len(alarms()) == 2)
+    assert {a["loopNo"]:a["sound"] for a in alarms()} == {1: True, 6: False}
+    runner.inject("C-A", loops=0)
+    wait_for(lambda: not alarms())
+    print("PASS 参考值同库重启、规则预览、模板与版本冲突、历史快照、六路范围和声音", flush=True)
+
+
 def check(db, port, runner):
     def alarms(view="active", query=""):
         return api.call("alarms/" + view + query)["data"]["items"]
@@ -128,6 +198,8 @@ def check(db, port, runner):
             return result["data"]
 
     with station(db, port) as api:
+        api.call("alarm-rules", status=401)
+        api.call("alarm-references", "PUT", dict(revision=0, levels=[]), 401)
         api.call("alarms/history", status=401)
         api.call("devices/S-A/reads", "POST", dict(group="DAY", revision=0), 401)
         control("S-A", "MUTE", status=401)
@@ -208,6 +280,9 @@ def check(db, port, runner):
         wait_for(lambda: len(alarms()) == 1)
         print("PASS 设备作用范围、请求去重、8 种回执与控制流水", flush=True)
         check_parameters(api, runner)
+        api.call("alarm-references", "PUT", dict(revision=0, levels=[0,1,2,3,65536]), 400)
+        api.call("alarm-references", "PUT", dict(revision=0, levels=[80,25,0,150,200]))
+        api.call("alarm-references", "PUT", dict(revision=0, levels=[]), 409)
 
     with station(db, port) as api:
         api.login()
@@ -233,6 +308,7 @@ def check(db, port, runner):
         assert alarms("history", "?deviceId=S-A")
         assert api.call("devices/S-A/controls")["data"]["items"]
         control("S-A", "MUTE", status=404)
+        check_alarm_config(api, runner, alarms)
         print("PASS 同库重启、历史流水、再次触发、测试控制后独立状态恢复", flush=True)
 
 

@@ -72,7 +72,7 @@ public final class SimulationOperations {
     public List<Observation> status() { return targets.keySet().stream().map(this::observation).toList(); }
 
     // 只解码专用模拟通道的完整响应。普通 C00、历史原帧、测量值均不能触发此路径。
-    static Set<Signal> decode(boolean smoke, int[] words) {
+    public static Set<Signal> decode(boolean smoke, int[] words) {
         Set<Signal> signals = new LinkedHashSet<>();
         int faults = smoke ? words[1] : words[4];
         if (smoke) {

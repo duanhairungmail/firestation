@@ -15,6 +15,7 @@ export interface Station {
   timeZone: string
   simulation: boolean
   operationsEnabled?: boolean
+  alarmConfigEnabled?: boolean
   serverTime: number
   modules: Module[]
   brokerState: string

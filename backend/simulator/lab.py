@@ -40,7 +40,8 @@ def _runtime_grants(secrets_by_mode):
     """按表生成运行账号授权，避免库名下划线被当作通配符。"""
     config_tables = ('station', 'device', 'bus', 'gateway', 'device_loop', 'point_definition')
     runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event',
-                      'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile')
+                      'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile',
+                      'alarm_reference', 'alarm_rule', 'alarm_template', 'alarm_snapshot')
     grants = []
     for mode, secret in secrets_by_mode.items():
         user = f"'station_{mode}'@'localhost'"
@@ -55,6 +56,12 @@ def _runtime_grants(secrets_by_mode):
                 rights += f', INSERT, UPDATE ({editable[table]}), DELETE'
             if table == 'latest_block':
                 rights += ', UPDATE (block_seq, sample_id)'
+            if table == 'alarm_reference':
+                rights = 'SELECT, UPDATE (level_values,revision,updated_at)'
+            if table == 'alarm_rule':
+                rights += ', UPDATE (threshold,template_id,sound_enabled,enabled,revision,updated_at,removed)'
+            if table == 'alarm_template':
+                rights += ', UPDATE (content,revision,updated_at,removed)'
             if table == 'sim_alarm':
                 rights += ', UPDATE (active_key,last_at,occurrences,last_batch,last_frame,confirmed_at,confirmed_by,recovered_at)'
             if table == 'sim_control':
@@ -125,7 +132,8 @@ def mysql(*, allow_restart=False):
                 wait_for(ready)
                 ddl = '\n'.join((ROOT / f).read_text(encoding='utf-8') for f in
                                 ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql',
-                                 'db/05-station-profile.sql', 'db/06-network.sql', 'db/07-loop-profile.sql'))
+                                 'db/05-station-profile.sql', 'db/06-network.sql', 'db/07-loop-profile.sql',
+                                 'db/08-alarm-config.sql'))
                 for mode in ('sc', 's', 'c'):
                     db = 'firestation_sim_' + mode
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)

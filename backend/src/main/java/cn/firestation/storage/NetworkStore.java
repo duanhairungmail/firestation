@@ -39,14 +39,14 @@ public final class NetworkStore {
         this.store = store;
     }
 
-    private interface Row<T> { T read(ResultSet r) throws SQLException; }
+    interface Row<T> { T read(ResultSet r) throws SQLException; }
     private static PreparedStatement bind(Connection c, String sql, Object... args) throws SQLException {
         var p = c.prepareStatement(sql);
         for (int i = 0; i < args.length; i++) p.setObject(i + 1, args[i]);
         return p;
     }
 
-    private static <T> List<T> rows(Connection c, String sql, Row<T> row, Object... args) throws SQLException {
+    static <T> List<T> rows(Connection c, String sql, Row<T> row, Object... args) throws SQLException {
         try (var p = bind(c, sql, args); var r = p.executeQuery()) {
             var result = new ArrayList<T>();
             while (r.next()) result.add(row.read(r));
@@ -54,7 +54,7 @@ public final class NetworkStore {
         }
     }
 
-    private static void write(Connection c, String sql, Object... args) throws SQLException {
+    static void write(Connection c, String sql, Object... args) throws SQLException {
         try (var p = bind(c, sql, args)) {
             if (p.executeUpdate() != 1) throw new SQLException("配置写入行数不符");
         }
@@ -106,6 +106,9 @@ public final class NetworkStore {
                 OR EXISTS(SELECT 1 FROM sim_alarm a WHERE a.device_id=d.device_id)
                 OR EXISTS(SELECT 1 FROM sim_control s WHERE s.device_id=d.device_id)
                 """ : "";
+        // 配置仍绑定原从站，避免删除后同号新设备继承旧规则。
+        if (table(c, "alarm_rule"))
+            history += " OR EXISTS(SELECT 1 FROM alarm_rule ar WHERE ar.device_id=d.device_id AND ar.removed=0)";
         String active = alarms ? "EXISTS(SELECT 1 FROM sim_alarm a WHERE a.device_id=d.device_id AND a.active_key IS NOT NULL)" : "FALSE";
         var loops = circuits(c, table(c,"loop_profile"), null);
         var devices = rows(c, "SELECT d.*,n.*, (SELECT MAX(h.revision) FROM network_change h WHERE h.kind='devices' "

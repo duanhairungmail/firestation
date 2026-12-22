@@ -15,9 +15,12 @@ import static org.springframework.http.HttpStatus.*;
 @ConditionalOnProperty(name="simulation.operations-enabled", havingValue="true")
 public final class OperationStore {
     private final SampleStore store;
+    private final boolean configured;
+    private final String eventSelect;
     public record Alarm(String alarmId, String deviceId, String module, int loopNo, String location,
                         String type, String ruleVersion, long firstAt, long lastAt, long occurrences,
-                        String lastBatch, String lastFrame, Long confirmedAt, String confirmedBy, Long recoveredAt) {}
+                        String lastBatch, String lastFrame, Long confirmedAt, String confirmedBy, Long recoveredAt,
+                        String ruleId, String templateId, Integer threshold, String content, boolean sound) {}
     public record Change(String kind, long at, String actor, String requestId, String evidence) {}
     public record Control(String requestId, String deviceId, String action, String actor, long startedAt,
                           Long finishedAt, String outcome, String requestFrame, String responseFrame) {}
@@ -27,6 +30,12 @@ public final class OperationStore {
 
     public OperationStore(SampleStore store) {
         this.store = store;
+        configured = store.hasAlarmConfig();
+        // 未安装增量表的旧库仍可接收、查询和确认原有告警。
+        eventSelect = configured ? """
+                SELECT a.*,s.rule_id,s.template_id,s.threshold,s.content,s.sound_enabled
+                FROM sim_alarm a LEFT JOIN alarm_snapshot s ON s.alarm_id=a.alarm_id
+                """ : "SELECT * FROM sim_alarm a ";
         // 进程退出前可能已发布，启动后不根据旧请求重新执行。
         tx(c -> update(c, "UPDATE sim_control SET outcome='UNKNOWN',finished_at=? WHERE outcome='PENDING'",
                 System.currentTimeMillis()));
@@ -73,12 +82,15 @@ public final class OperationStore {
         }
     }
 
-    private static Alarm alarm(ResultSet r) throws SQLException {
+    private Alarm alarm(ResultSet r) throws SQLException {
         return new Alarm(r.getString("alarm_id"), r.getString("device_id"), r.getString("module"),
                 r.getInt("loop_no"), r.getString("location"), r.getString("alarm_type"), r.getString("rule_version"),
                 r.getLong("first_at"), r.getLong("last_at"), r.getLong("occurrences"), r.getString("last_batch"),
                 r.getString("last_frame"), r.getObject("confirmed_at", Long.class), r.getString("confirmed_by"),
-                r.getObject("recovered_at", Long.class));
+                r.getObject("recovered_at", Long.class), configured ? r.getString("rule_id") : null,
+                configured ? r.getString("template_id") : null, configured ? r.getObject("threshold", Integer.class) : null,
+                configured ? r.getString("content") : null,
+                !configured || r.getString("rule_id") == null || r.getBoolean("sound_enabled"));
     }
 
     private static void log(Connection c, String id, String kind, long at, String actor, String request, String raw)
@@ -90,18 +102,18 @@ public final class OperationStore {
     /** 一次完整响应对应一笔事务。只在同设备的有效全量状态中判定消失的事件。 */
     public void observe(Device device, Set<Signal> signals, String batch, String raw, long now) {
         tx(c -> {
-            var previous = query(c, "SELECT * FROM sim_alarm WHERE device_id=? AND active_key IS NOT NULL FOR UPDATE",
-                    OperationStore::alarm, device.id());
+            var previous = query(c, "SELECT alarm_id,loop_no,alarm_type FROM sim_alarm WHERE device_id=? AND active_key IS NOT NULL FOR UPDATE",
+                    r -> Map.entry(r.getString(1), new Signal(r.getInt(2), r.getString(3))), device.id());
             Set<Signal> remaining = new HashSet<>(signals);
-            for (Alarm event : previous) {
-                if (remaining.remove(new Signal(event.loopNo, event.type))) {
+            for (var event : previous) {
+                if (remaining.remove(event.getValue())) {
                     update(c, """
                         UPDATE sim_alarm SET last_at=?,occurrences=occurrences+1,last_batch=?,last_frame=?
                         WHERE alarm_id=? AND last_batch<>?
-                        """, now, batch, raw, event.alarmId, batch);
+                        """, now, batch, raw, event.getKey(), batch);
                 } else {
-                    update(c, "UPDATE sim_alarm SET active_key=NULL,recovered_at=? WHERE alarm_id=?", now, event.alarmId);
-                    log(c, event.alarmId, "RECOVER", now, "simulator", batch, raw);
+                    update(c, "UPDATE sim_alarm SET active_key=NULL,recovered_at=? WHERE alarm_id=?", now, event.getKey());
+                    log(c, event.getKey(), "RECOVER", now, "simulator", batch, raw);
                 }
             }
             // 新事件保存发生时的位置。后续移动设备不重写原告警，未升级的站库仍可告警。
@@ -123,20 +135,28 @@ public final class OperationStore {
                     if (loops.isEmpty()) continue;
                     location = loops.getFirst();
                 }
+                var policy = configured ? AlarmConfigStore.policy(c, device.id(), signal) : null;
                 update(c, """
                     INSERT INTO sim_alarm(alarm_id,active_key,device_id,module,loop_no,location,alarm_type,
                       rule_version,first_at,last_at,occurrences,last_batch,last_frame)
-                    VALUES(?,?,?,?,?,?,?,'SIM-OPS-1',?,?,1,?,?)
-                    """, id, key, device.id(), device.module(), signal.loop, location, signal.type, now, now, batch, raw);
+                    VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)
+                    """, id, key, device.id(), device.module(), signal.loop, location, signal.type,
+                        policy == null ? "SIM-OPS-1" : policy.version(), now, now, batch, raw);
+                if (policy != null) {
+                    update(c, """
+                            INSERT INTO alarm_snapshot(alarm_id,rule_id,template_id,threshold,content,sound_enabled)
+                            VALUES(?,?,?,?,?,?)
+                            """, id, policy.ruleId(), policy.templateId(), policy.threshold(), policy.content(), policy.sound() ? 1 : 0);
+                }
                 log(c, id, "OPEN", now, "simulator", batch, raw);
             }
             return null;
         });
     }
 
-    private static Alarm find(Connection c, String id, boolean lock) throws SQLException {
-        var rows = query(c, "SELECT * FROM sim_alarm WHERE alarm_id=?" + (lock ? " FOR UPDATE" : ""),
-                OperationStore::alarm, id);
+    private Alarm find(Connection c, String id, boolean lock) throws SQLException {
+        if (lock) query(c, "SELECT alarm_id FROM sim_alarm WHERE alarm_id=? FOR UPDATE", r -> r.getString(1), id);
+        var rows = query(c, eventSelect + " WHERE a.alarm_id=?", this::alarm, id);
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         return rows.getFirst();
     }
@@ -183,8 +203,8 @@ public final class OperationStore {
         String clause = where(filter, args);
         args.add(limit);
         args.add(offset);
-        return tx(c -> query(c, "SELECT * FROM sim_alarm" + clause + " ORDER BY first_at DESC,alarm_id DESC LIMIT ? OFFSET ?",
-                OperationStore::alarm, args.toArray()));
+        return tx(c -> query(c, eventSelect + clause + " ORDER BY first_at DESC,a.alarm_id DESC LIMIT ? OFFSET ?",
+                this::alarm, args.toArray()));
     }
 
     public List<Stats> stats(Filter filter) {
