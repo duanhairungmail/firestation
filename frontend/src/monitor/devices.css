@@ -1,0 +1,198 @@
+/* 卡片区沿用深蓝主题，紧凑布局也要保留两个区块各自的时效。 */
+.online .stat[aria-pressed=true],.online button.stat:hover{background:#398ace14}
+.online .stat[aria-pressed=true]{box-shadow:inset 0 -2px #59beff}
+.online .stat{padding-block:.4em}
+.online .matrix{grid-template-columns:minmax(0,1fr)}
+/* 按每页容量保留空出的行列，筛选、最后一页和不同设备数均不拉伸卡片。 */
+.online .deck.device-grid{
+  --cols:4;--rows:2;--card-min:190px;
+  grid-template-columns:repeat(var(--cols),minmax(0,1fr));
+  grid-template-rows:repeat(var(--rows),minmax(var(--card-min),1fr));
+  max-height:calc(100vh - var(--head) - var(--sum) - 155px);
+  gap:clamp(8px,.8vw,16px);padding:1px
+}
+.online.interactive .device-grid{--card-min:224px;max-height:calc(100vh - var(--head) - var(--sum) - 210px)}
+.online .device-grid.count-2{--cols:2;--rows:1;--card-min:300px}
+.online .device-grid.count-4{--cols:2}
+.online .device-grid.count-6{--cols:3}
+.online .device-grid.count-16{--rows:4;--card-min:112px;gap:6px}
+.online.interactive .device-grid.count-16{--card-min:152px}
+.online .device-grid .device-card{
+  justify-content:space-between;gap:.3em;padding:clamp(9px,.84vw,17px);
+  color:var(--tone);container-type:inline-size
+}
+.online .device-card .row strong{font-size:1.08em}
+/* 告警摘要换行时仍要完整显示设备编号和位置。 */
+.online .device-card .code{flex-shrink:0}
+.online.interactive .device-card{gap:2px;padding-block:.55em}
+.online.interactive .device-card .readout{margin:0}
+.online .device-card .readout{margin:.25em 0;gap:.5em}
+.online .device-card .values{display:block;margin:0;min-width:0}
+.online .device-card .values>div{background:none;padding:0;white-space:nowrap}
+.online .device-card .values small{display:inline;margin:0}
+.online .device-card .values b{font-size:clamp(1.8em,14cqw,2.5em);line-height:1.15}
+.online .device-card .spark{min-width:0;height:clamp(2em,15cqw,5em)}
+.online .device-card:is(.gold,.red) .spark{color:var(--tone)}
+.online .device-card .signal-line{gap:2px 6px;font-size:.88em;line-height:1.35}
+.online .device-card .signal-line button{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.online .device-card .foot{padding-top:.35em;margin-top:.2em;gap:4px}
+.online .device-card .stamps{display:flex;flex-wrap:wrap;gap:0 1em}
+.online .device-card .stamps small{white-space:nowrap;font-size:max(.78em,11px)}
+.online .device-card .env{flex-wrap:wrap;gap:2px 6px}
+.online .device-card .env span{gap:.2em}
+.online .count-2 .device-card{font-size:1.18em;padding:clamp(16px,1.7vw,32px)}
+.online .count-2 .device-card .env{font-size:1em;gap:.4em}
+.online .count-2 .device-card .values b{font-size:3em}
+.online .count-2 .device-card .spark{width:45%;height:5.5em}
+.online .count-16 .device-card{padding:6px 10px;gap:1px;font-size:.92em}
+.online .count-16 .device-card :is(.env,.code,.values>small){display:none}
+.online .count-16 .device-card .readout{margin:0}
+.online .count-16 .device-card .values b{font-size:1.55em}
+.online .count-16 .device-card .spark{height:1.9em}
+.online .count-16 .device-card .foot{margin:0;padding-top:2px}
+/* 电流卡片保持三列两行。小尺寸压缩装饰和别名，越限、停用和区块时效始终可见。 */
+.online .deck.device-grid.currents{--card-min:202px}
+.online .device-grid.currents.count-2{--card-min:360px}
+.online .device-grid .current-card{container-type:size;padding:.62em .78em;gap:3px}
+.online .current-card .readout{margin:0;min-width:0}
+.online .current-card .readout .spark{height:clamp(20px,10cqh,54px);flex:1}
+.online .current-card .trend-caption{font-size:max(.8em,11px);white-space:nowrap}
+.online .current-card .loops{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;flex:0 0 auto}
+.online .loop-tile{display:flex;flex-direction:column;min-width:0;gap:3px;padding:.5em .25em;color:#ecf6ff;line-height:1.2}
+.online .loop-tile b{font-size:1.5em}
+.online .loop-tile em{font-style:normal}
+.online .loop-tile.red b,.online .loop-tile.red small{color:#ff959c}
+.online .loop-tile.disabled{border-style:dashed;background:#142338;color:#94acc3}
+.online .loop-tile.selected{border-color:#5bc2ff;box-shadow:inset 0 0 0 1px #5bc2ff;background:#153e65}
+.online .loop-tile.red.selected{background:#492534;box-shadow:inset 0 0 0 1px #ff9298}
+.online .current-card .loop-tile{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;
+  gap:2px 4px;padding:clamp(3px,1.7cqh,12px) .35em;justify-items:start}
+.online .current-card .loop-tile>span:first-child{grid-row:auto;font-size:max(.78em,11px)}
+.online .current-card .loop-tile em{display:block;font-size:11px}
+.online .current-card .loop-tile b{font-size:clamp(13px,5.6cqw,1.42em);justify-self:end}
+.online .current-card .loop-tile small{grid-column:1/-1;font-size:max(.76em,11px)}
+.online .current-card .signal-line{flex-wrap:nowrap}
+.online .current-card .signal-line small,.online .current-card .device-heading{flex:none}
+.online .current-card .foot{margin:0;padding-top:3px}
+.online .current-card .status-words{display:flex;justify-content:space-between;gap:4px;font-size:.92em}
+.online .status-words b{font-family:Consolas,monospace;color:#bfd5eb}
+.online .current-overview .loops{margin-top:12px}
+.online .trend-options{margin:.2em 0 .4em;gap:6px}
+.online .trend-options select{min-width:0;max-width:60%;flex:1;font-size:.87em;height:2.1em;padding-inline:.4em}
+.online .trend-options small{max-width:45%}
+.online .ledger td.ledger-loops{max-width:none}
+.online .ledger-loops>div{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.online .ledger-loops button{font-size:.88em;padding:.2em .45em}
+.online .ledger-loops .picked{border-color:#56baff}
+.online .ledger-loops .hot{background:#492534;border-color:#cb6274}
+@container (max-width:290px){
+  .online .current-card .device-heading svg{display:none}
+  .online .current-card .status-words{font-size:12px}
+  .online .current-card .loop-tile{display:flex;gap:1px;padding:3px 1px}
+  .online .current-card .loop-tile em{display:inline}
+  .online .current-card .stamps{column-gap:6px}
+}
+@container (max-height:290px){
+  .online .current-card .loop-tile{display:flex;gap:1px;padding:3px 1px}
+  .online .current-card .loop-tile em{display:inline}
+  .online .current-card .loop-tile small{display:none}
+  .online .current-card .signal-line{line-height:1.2}
+  .online .current-card .readout .spark{height:19px}
+  .online .current-card .foot{padding-top:2px}
+}
+@container (max-height:290px) and (min-width:265px){
+  .online .current-card .loop-tile:not(.red,.disabled) small{display:block;grid-row:1;grid-column:2;justify-self:start}
+  .online .current-card .loop-tile:not(.red,.disabled){display:grid;grid-template-columns:auto minmax(0,auto);justify-content:center;gap:1px 4px;padding-inline:4px}
+  .online .current-card .loop-tile:not(.red,.disabled) b{grid-column:1/-1;grid-row:2;justify-self:center}
+}
+@container (max-height:230px){
+  .online .current-card .loop-tile{padding:2px 0;line-height:1.1}
+  .online .current-card .loop-tile b{font-size:14px}
+  .online .current-card .loops{gap:3px}
+  .online .current-card .row strong{font-size:1.05em}
+  .online .current-card .foot{font-size:12px}
+  .online .current-card .stamps{column-gap:5px}
+}
+@container (max-height:206px){
+  .online .current-card .readout{display:none}
+  .online .current-card .signal-line{font-size:12px}
+  .online .current-card .code{font-size:11px}
+  .online .current-card .status-words{font-size:12px}
+}
+@container (max-height:184px){
+  .online .current-card .code{display:none}
+}
+@media(min-width:981px){
+  .online .device-grid.currents .current-card{font-size:clamp(13px,1vw,16px);padding:7px 9px;gap:2px}
+  .online .device-grid.currents.count-2 .current-card{font-size:1.12em;padding:1em}
+  .online .device-grid.currents.count-16{--card-min:186px}
+  .online .device-grid.currents.count-16 .current-card{font-size:13px;padding:4px 7px;gap:1px}
+}
+@media(min-width:981px) and (max-width:1199px){
+  .online .device-grid.currents.count-6{--cols:2;--rows:3}
+}
+@media(min-width:1200px) and (max-height:810px){
+  .online .device-grid.currents:is(.count-4,.count-6){--card-min:180px}
+  .online .device-grid.currents:not(.count-2) .current-card{padding:5px 9px;gap:1px;font-size:13px}
+}
+@media(max-width:1100px){
+  .online .detail-layout{grid-template-columns:minmax(0,1fr)}
+  .online .toolbar strong,.online .toolbar span{overflow-wrap:anywhere}
+}
+@media(max-width:980px){
+  .online .device-grid .current-card{container-type:inline-size}
+}
+.online .plot .sample-tip{pointer-events:none}
+.online .plot text{fill:#8ea8c5;font-size:11.5px}
+.online .offline-trend{align-content:center;gap:.6em;color:var(--muted);cursor:default}
+.online .refrow{font-size:.98em}
+.online .reference-form{padding:24px;font-size:16px}
+.online .reference-form label{display:grid;grid-template-columns:5em 1fr;align-items:center;margin:.65em}
+.online .reference-form input{padding:.35em .6em;border:1px solid #385671;border-radius:4px;background:#0c1c31}
+.online .floor-preview{padding:1.2em;width:min(1080px,94vw)}
+.online .floor-preview input{width:20em;max-width:100%}
+.floor-body{display:grid;grid-template-columns:minmax(0,1fr) 245px;gap:12px}
+.floor-canvas{display:grid;place-items:center;min-height:16em;background:#09192b;overflow:auto}
+.floor-image{position:relative;max-width:100%}
+.floor-image img{display:block;max-width:100%;max-height:52vh;cursor:crosshair}
+.online .floor-image button{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;border:1px solid;border-radius:4px;background:#122740}
+.floor-list{max-height:54vh;overflow:auto}
+.floor-list>div{padding:8px;border-bottom:1px solid #284362}
+.online .floor-list button:first-child{display:grid;justify-items:start;justify-content:start;text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;gap:3px}
+.online .floor-list .link{margin:5px 10px 0 0}
+.floor-preview .picked{box-shadow:inset 0 0 0 2px #50bbff;background:#173653}
+@container (max-width:190px){
+  .online .device-card .env svg{display:none}
+  .online .device-card .env{font-size:11px}
+  .online .device-card .values small{font-size:11px}
+  .online .device-card .device-heading svg{display:none}
+}
+@media(max-height:810px){
+  .online .device-grid .device-card{gap:2px}
+  .online .device-card .readout{margin:0}
+  .online .pager{gap:.5em}
+}
+@media(max-width:1370px){
+  .online .tools{gap:.4em}
+  .online .tools .search{width:9em}
+  .online .tools .seg button{padding-inline:.65em}
+  .online .pager button{padding-inline:.55em}
+}
+@media(max-width:1199px) and (min-width:931px){
+  .online .device-grid.count-8{--cols:2;--rows:4}
+  .online .device-grid.count-16{--cols:2;--rows:8}
+}
+@media(max-width:980px){
+  .online .deck.device-grid{--cols:2;grid-template-rows:none;grid-auto-rows:minmax(var(--card-min),auto);max-height:none}
+  .online header{flex-wrap:wrap;height:auto}
+  .online .floor-body{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+  .online .deck.device-grid{--cols:1}
+  .online .count-2 .device-card .env{font-size:.85em}
+  .online .summary .stat small{font-size:11px}
+  .online .summary .stat b{font-size:1.3em}
+  .online .summary .site{flex-wrap:wrap}
+  .online .tools form{max-width:100%}
+  .online .refrow{flex-wrap:wrap}
+}

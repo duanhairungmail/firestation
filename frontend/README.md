@@ -6,8 +6,10 @@
 
 两种运行方式共用 [站点标识](src/Brand.vue)、[站点插图](src/Substation.vue)、[图标](src/visuals.js)、[深蓝主题布局](src/dashboard.css) 和 [适配样式](src/full.css)。后续界面按 firestation_lt_demo 的导航、站点摘要、监测卡片、趋势和侧栏布局扩展。运行时无需访问外部 Demo 目录。
 
-- [联网首页](src/monitor/Dashboard.vue) 的极早期模块默认每页 8 台。常规宽屏下，2、4、6、8、16 台分别使用 2×1、2×2、3×2、4×2、4×4 的列行布局。末页或筛选后设备不足一页时，卡片保留相应尺寸。窄屏自动减少列数。状态筛选与设备统计卡只作用于当前页，联调站的活动事件和待确认数覆盖全站。
-- 单击设备卡片或列表行查看右侧[实时趋势](src/monitor/LivePanel.vue)，双击极早期卡片或按 Enter 进入设备详情。热释离子数和环境读数分别显示时效及采集时间。离线保留带时间的上次读数，点击「查看上次趋势」可核对旧样本。
+- [联网首页](src/monitor/Dashboard.vue) 的极早期默认每页 8 台，剩余电流默认每页 6 台。两模块各自保留本次会话的分页选择。常规宽屏下，2、4、6、8、16 台分别使用 2×1、2×2、3×2、4×2、4×4 的列行布局。末页或筛选后设备不足一页时，卡片保留相应尺寸。窄屏自动减少列数，空间不足时可滚动查看。状态筛选与设备统计卡只作用于当前页，联调站的活动事件和待确认数覆盖全站。
+- 单击卡片或列表行查看右侧[实时趋势](src/monitor/LivePanel.vue)，双击卡片或按 Enter 进入设备详情。两个采集区块分别显示时效及采集时间。离线保留带时间的上次读数，点击「查看上次趋势」可核对旧样本。
+- 剩余电流卡片按整机显示六路总泄漏电流（C72）和两个状态原字（C00）。在右侧下拉框或台账中选路查看趋势，点击卡片内的回路直接进入该路详情。未手动选择时优先展示越限回路，其次为首个启用回路。停用回路保留读数和历史。联调站的越限与故障取自活动事件，原始字不参与前端告警判断。
+- 设备详情顶部可切换回路，右侧趋势可选总泄漏电流、阻性泄漏电流、功率因数、基波及三、五、七、九次谐波。「查历史」沿用所选回路和指标。整机状态字始终独立查询。倍率和单位仍待核定，旧版值和协议对照仅供核对。
 - [趋势数据](src/monitor/trends.ts) 以最近采集时刻为终点，默认近 30 分钟，支持 15 和 60 分钟。卡片展示最近 60 批，选中设备按需补查历史，最多 3600 批。实际样本按批次去重，超过站端有效期的间隔断线。总泄漏电流使用原始字。
 - 五级参考值只在当前会话用于趋势对照，默认未设置。不会修改设备阈值、触发告警或下发指令。平面图可选择本机图片，在当前页的设备上临时标点并打开详情。换图、切换模块、更新通信档案会清空标点。图纸及参考值均未写入站端，刷新或退出后清空。
 
@@ -42,7 +44,7 @@
 
 ## 代码入口和回归
 
-- [monitor/main.ts](src/monitor/main.ts) 使用 [api.ts](src/monitor/api.ts) 和 [Monitor.vue](src/monitor/Monitor.vue) 管理站端会话。[SmokeCard.vue](src/monitor/SmokeCard.vue) 展示极早期卡片，[SamplePlot.vue](src/monitor/SamplePlot.vue) 绘制采样曲线。[Records.vue](src/monitor/Records.vue) 和 [Trend.vue](src/Trend.vue) 负责历史查询、导出和 ECharts 图表。
+- [monitor/main.ts](src/monitor/main.ts) 使用 [api.ts](src/monitor/api.ts) 和 [Monitor.vue](src/monitor/Monitor.vue) 管理站端会话。两类设备共用 [DeviceCard.vue](src/monitor/DeviceCard.vue) 和[状态判断](src/monitor/deviceStatus.ts)。[CurrentLoops.vue](src/monitor/CurrentLoops.vue) 展示六回路，[SamplePlot.vue](src/monitor/SamplePlot.vue) 绘制采样曲线。[Records.vue](src/monitor/Records.vue) 和 [Trend.vue](src/Trend.vue) 负责历史查询、导出和 ECharts 图表。
 - [浏览器测试](tests/browser.mjs) 通过 Playwright 在浏览器中拦截接口。覆盖默认每页 8 台、五种布局、筛选前后卡片尺寸、跨页曲线、空档、零值、负温度、状态筛选、参考线、临时标点、返回详情和退出。测试响应不进入发布包。
 - 实际站端接口、双模块和 Electron 回归见 [联调说明](../README.md)。
 - [electron/main.cjs](electron/main.cjs) 只加载站端根路径。连接失败时提示检查后端服务及端口。

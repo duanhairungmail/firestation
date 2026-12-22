@@ -26,26 +26,16 @@
 .online .UNKNOWN{color:#b2c5db}
 .online [role=alert]{color:#ff908e;overflow-wrap:anywhere}
 .online .deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--gap);align-content:start;max-height:calc(100vh - var(--head) - var(--sum) - 164px);overflow:auto}
-.online .currents{grid-template-columns:1fr}
 .online .deck .sensor{justify-content:start;gap:10px;color:#eff7ff}
 .online .deck .sensor>.row strong{font-size:1.25em}
-.online .solo .sensor{padding:clamp(16px,1.6vw,32px);font-size:1.13em}
 .online .block{border-top:1px solid #294460;padding-top:.68em}
-.online .stamp{font-size:.92em;color:#aec9e4}
 .online .values{display:flex;align-items:center;gap:8px;margin:.75em 0 .15em}
 .online .values>div{flex:1;padding:.72em;background:#0b1d32aa;border-radius:7px}
 .online .values small{display:flex;align-items:center;gap:6px;margin-bottom:4px}
 .online .values svg{color:#65ccff}
-.online .values b,.online .loops b{font-size:1.5em;font-weight:600}
-.online .major b{font-size:2.2em;color:#69dcff}
-.online .solo .values>div{padding:1vw 1.35vw}
-.online .currents:not(.solo) .values>div{padding:.5em}
-.online .currents:not(.solo) .values b{font-size:1.2em}
-.online .loops{margin-top:.75em}
-.online .loop-tile{display:flex;flex-direction:column;gap:.4em;padding:.8em .25em}
+.online .values b{font-size:1.5em;font-weight:600}
 .online .install-text{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:100%}
 .online .toolbar .install-text,.online .ledger .install-text{max-width:16em}
-.online .reason{display:block;margin-top:.4em;font-size:.78em;overflow-wrap:anywhere}
 .online .pager{color:#9db9d6;font-size:.91em;flex-wrap:wrap}
 .online .plot{display:grid;place-items:center;min-height:126px}
 .online .plot text{fill:#9fbbd8;font-size:10px}
@@ -93,13 +83,6 @@
 @media(max-width:760px){.online .ops-body{padding:8px}.online .ops-strip{gap:6px 12px}}
 @media(max-width:1100px){.online .deck{max-height:none}.online .detail-layout{grid-template-columns:1fr}.online .tools form{flex-wrap:wrap}.online footer{height:auto;gap:8px}.online .values{flex-wrap:wrap}}
 @media(max-width:650px){.online .summary .badge,.online .values svg{display:none}.online .summary .stat{gap:3px}.online .tools .search{width:10em}.online .headright{font-size:.85em}.online .summary .site{width:100%}.online .values b{font-size:1.1em}}
-
-/* 小屏下减少单台设备的纵向留白，保持六路、状态字、采集时效同时可见。 */
-@media(max-height:810px){
-  .online .solo .sensor{padding:14px 18px;gap:7px;font-size:1.05em}
-  .online .solo .values>div{padding:10px 14px}
-  .online .solo .loop-tile{padding:.65em .2em}
-}
 
 .online .pending,.online .sections small{color:#ffc875;font-size:.82em}
 .online nav button{padding-inline:.6vw}

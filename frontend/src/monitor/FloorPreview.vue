@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,watch} from 'vue'
 import type {Latest,Module} from './api'
-import type {SmokeStatus} from './smoke'
+import type {DeviceStatus} from './deviceStatus'
 
-const props = defineProps<{devices:Latest[],module:Module,revision:number,describe:(device:Latest)=>SmokeStatus}>()
+const props = defineProps<{devices:Latest[],module:Module,revision:number,describe:(device:Latest)=>DeviceStatus}>()
 defineEmits<{detail:[id:string],locations:[]}>()
 const dialog = ref<HTMLDialogElement>()
 const url = ref('')

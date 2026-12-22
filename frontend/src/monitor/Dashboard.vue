@@ -4,11 +4,12 @@ import { devicePath, labels, message, request, RequestError, time, type Device, 
 import Brand from '../Brand.vue'
 import Substation from '../Substation.vue'
 import LivePanel from './LivePanel.vue'
-import SmokeCard from './SmokeCard.vue'
+import DeviceCard from './DeviceCard.vue'
+import CurrentLoops from './CurrentLoops.vue'
 import ReferenceBar from './ReferenceBar.vue'
 import FloorPreview from './FloorPreview.vue'
 import { primary, useTrends } from './trends'
-import { describe } from './smoke'
+import { describe } from './deviceStatus'
 import Records from './Records.vue'
 import Management, { type Section } from './Management.vue'
 import AlarmCenter, { type View } from './AlarmCenter.vue'
@@ -70,13 +71,15 @@ const categories = computed(()=>[
   {name:'报警信息', color:'hot', items:events(selected.value).filter(a=>!a.type.startsWith('FAULT_'))},
   {name:'设备故障', color:'warning', items:events(selected.value).filter(a=>a.type.startsWith('FAULT_'))}
 ])
-const loop = ref(1)
+const chosenLoop = ref(1)
+const trendMetric = ref('totalLeakage')
 const devices = ref<Latest[]>([])
 const detail = computed(() => selected.value ? devices.value[0] : undefined)
 const list = ref(false)
 const section = ref<Section>()
 const focusId = ref('')
-const pageSize = ref(8)
+const pageSizes = ref({smoke:8,current:6})
+const pageSize = computed({get:()=>pageSizes.value[module.value],set:n=>pageSizes.value[module.value]=n})
 const status = ref('')
 const current = computed(() => module.value === 'current')
 const records = ref<{block: string, point: Point} | 'frames'>()
@@ -136,7 +139,7 @@ async function refresh() {
     }
     station.value = info
     syncedAt = performance.now()
-    const query = new URLSearchParams({module: module.value, limit: current.value ? '6' : String(pageSize.value)})
+    const query = new URLSearchParams({module: module.value, limit:String(pageSize.value)})
     if (keyword.value) query.set('keyword', keyword.value)
     const cursor = cursors.value.at(-1)
     if (cursor) query.set('cursor', cursor)
@@ -203,7 +206,7 @@ function search() {
 function switchModule(value: Module) {
   status.value=''
   focusId.value=''
-  loop.value=1
+  chosenLoop.value=1
   module.value = value
   filter.value = ''
   history.replaceState(null, '', '#' + value)
@@ -218,18 +221,13 @@ const circuit=computed(()=>detail.value?.loops.find(l=>l.loopNo===loop.value))
 function openDevice(id: string, no = 1) {
   if(id) focusId.value=id
   selected.value = id
-  loop.value = no
+  chosenLoop.value = no
+  trendMetric.value = 'totalLeakage'
   reload()
 }
 function visibility() {
   if (document.hidden) stop()
   else if (!error.value) refresh()
-}
-function loops(d: Latest) {
-  return station.value.plans.find(p => p.deviceId === d.deviceId && p.block === 'C72')?.loops ?? []
-}
-function leakage(d: Latest, no: number) {
-  return d.blocks.find(b => b.block === 'C72')?.reading.points.find(p => p.scopeNo === no && p.metric === 'totalLeakage')
 }
 watch(records, value => value ? stop() : refresh())
 document.addEventListener('visibilitychange', visibility)
@@ -243,7 +241,8 @@ const descriptions = computed(()=>new Map(devices.value.map(d=>[d.deviceId,
 const info = (d:Latest)=>descriptions.value.get(d.deviceId)!
 const filters = computed(()=>[
   ['valid','全部有效'],['other','存在待核或缺测'],['missing','存在缺测'],['offline','离线'],
-  ...(!current.value && enabled ? [['normal','正常'],...smokeLevels.map(name=>[name,name]),['fault','故障']] : [])
+  ...(enabled ? [['normal','正常'],...(current.value?[['limit','回路越限']]:smokeLevels.map(name=>[name,name])),['fault','故障']] : []),
+  ...(current.value?[['disabled','含停用回路']]:[])
 ])
 function matches(d:Latest, key:string) {
   const s = info(d)
@@ -251,16 +250,25 @@ function matches(d:Latest, key:string) {
     case '': return true
     case 'valid': return s.fresh
     case 'other': return !s.fresh
-    case 'missing': return d.blocks.some(b=>b.freshness==='UNKNOWN')
+    case 'missing': return s.blocks.some(b=>!b || b.freshness==='UNKNOWN')
     case 'offline': return s.offline
     case 'normal': return s.badge==='正常'
     case 'fault': return s.fault
+    case 'limit': return s.limit
+    case 'disabled': return s.circuits.some(c=>!c.enabled)
     default: return s.levels.some(a=>alarmName(a)===key)
   }
 }
 const shown = computed(()=>devices.value.filter(d=>matches(d,status.value)))
 const focus = computed(()=>detail.value ?? shown.value.find(d=>d.deviceId===focusId.value)
-  ?? shown.value.find(d=>!current.value && info(d).levels.length) ?? shown.value[0])
+  ?? shown.value.find(d=>info(d).levels.length || info(d).limit) ?? shown.value[0])
+// 用户选定的回路跟随设备。筛选后自动聚焦其他设备时，优先显示该机越限或启用的回路。
+function loopFor(d:Latest) {
+  if (focusId.value===d.deviceId) return chosenLoop.value
+  const circuits=info(d).circuits
+  return circuits.find(c=>c.limit)?.loopNo ?? circuits.find(c=>c.enabled)?.loopNo ?? 1
+}
+const loop = computed(()=>focus.value?loopFor(focus.value):1)
 const entries = computed(()=>shown.value.flatMap(d=>d.blocks.map(b=>({d,b})))
   .sort((a,b)=>(b.b.reading.receivedAt??0)-(a.b.reading.receivedAt??0)))
 const latestEvents = computed(()=>[...(snapshot.value?.active??[])].sort((a,b)=>b.firstAt-a.firstAt).slice(0,3))
@@ -279,15 +287,21 @@ const stats = computed(()=>{
     ]:[metric('other','本页待核或缺测','warning','gold'),metric('missing','本页存在缺测','offline','gray')])
   ]
 })
-const trendDevices = computed(()=>records.value ? [] : current.value || selected.value ? (focus.value?[focus.value]:[]) : shown.value)
+const trendDevices = computed(()=>records.value ? [] : selected.value || list.value ? (focus.value?[focus.value]:[]) : shown.value)
 const minutes = ref(30)
-const seriesFor = useTrends(()=>trendDevices.value,()=>loop.value,()=>focus.value,()=>minutes.value)
-const tone = (d:Latest)=>current.value?'blue':info(d).tone
-const active = computed(()=>focus.value && primary(focus.value,loop.value))
+const targetFor = (d:Latest)=>primary(d,loopFor(d),detail.value?trendMetric.value:undefined)
+const seriesFor = useTrends(()=>trendDevices.value,targetFor,()=>focus.value,()=>minutes.value)
+// 整机越限不代表所有回路都越限。
+function tone(d:Latest) {
+  if (!current.value) return info(d).tone
+  if (trendMetric.value==='totalLeakage' && limit(d.deviceId,loopFor(d))) return 'red'
+  return info(d).offline?'gray':'blue'
+}
+const active = computed(()=>focus.value && targetFor(focus.value))
 function historyForFocus(){
   if (!focus.value || !active.value) return
   const device=focus.value
-  focusId.value=device.deviceId
+  selectCard(device)
   selected.value=device.deviceId
   devices.value=[device]
   records.value=active.value
@@ -300,9 +314,9 @@ function home(table=false) {
     openDevice('',loop.value)
   }
 }
-function selectCard(d:Latest,n=1) {
+function selectCard(d:Latest,n=loopFor(d)) {
   focusId.value=d.deviceId
-  loop.value=n
+  chosenLoop.value=n
 }
 async function fullscreen(){
   if(document.fullscreenElement) await document.exitFullscreen()
@@ -365,7 +379,7 @@ refresh()
         </div>
         <button class="link" @click="floor?.open()"><ico n="pin"/>平面图</button>
         <span class="fill"></span>
-        <select v-if="!current" aria-label="每页台数" v-model.number="pageSize" @change="search"><option v-for="n in [2,4,6,8,16]" :key="n" :value="n">{{n}}台/页</option></select>
+        <select aria-label="每页台数" v-model.number="pageSize" @change="search"><option v-for="n in [2,4,6,8,16]" :key="n" :value="n">{{n}}台/页</option></select>
         <select v-model="status" aria-label="本页时效"><option value="">本页全部状态</option><option v-for="[key,name] in filters" :key="key" :value="key">{{name}}</option></select>
         <form class="row" @submit.prevent="search">
           <label class="search"><ico n="search"/><input type="search" v-model="filter" aria-label="设备筛选" maxlength="64" placeholder="名称或编号"></label>
@@ -384,7 +398,6 @@ refresh()
           <button @click="alarms('stats',selected)">设备告警统计 <small v-if="!enabled" class="pending">暂未开放</small></button>
         </template>
         <template v-if="detail&&!records">
-          <button v-for="no in loops(detail)" :key="no" :class="{active:loop===no}" @click="loop=no">{{no}} 路</button>
           <span class="install-text" v-if="current" :title="circuit?.location">{{circuit?.alias || '第 '+loop+' 路'}} · {{circuit?.location || '未定位'}}</span>
           <span class="install-text" v-else :title="detail.location">{{detail.location || '未定位'}}</span>
           <span class="spacer"></span><button @click="records='frames'">原帧核对</button>
@@ -410,6 +423,17 @@ refresh()
                 <button disabled>告警确认</button><small class="pending">设备参数与控制暂未开放</small>
               </template>
             </div>
+            <section v-if="current" class="panel current-overview">
+              <div class="row wrap">
+                <h3>六回路总泄漏电流</h3><small>原始字 · C72</small>
+                <span class="state" :class="info(detail).tone"><i class="dot"></i>{{info(detail).badge}}</span>
+                <span class="fill"></span>
+                <small v-for="b in info(detail).blocks" :key="b?.block" :class="b?.freshness">
+                  {{b?.block}} {{b?labels[b.freshness]:'缺测'}} {{time(b?.reading.receivedAt??null).slice(11,19)}}
+                </small>
+              </div>
+              <CurrentLoops detail :info="info(detail)" :loop="loop" :state="enabled?state(selected):undefined" @choose="selectCard(detail,$event)"/>
+            </section>
             <section v-if="enabled" class="panel signal-panel">
               <div class="bar">
                 <h3>活动告警 · {{snapshot?events(selected).length:'—'}}</h3>
@@ -417,9 +441,6 @@ refresh()
                 <small>最近有效 {{time(snapshot?.status.find(s=>s.deviceId===selected)?.lastValidAt??null)}}</small>
                 <span class="spacer"></span><button @click="alarms('active',selected)">查看全部</button>
               </div>
-              <div v-if="current" class="bar"><button v-for="n in loops(detail)" :key="n" :class="{hot:limit(selected,n)}" @click="loop=n">
-                {{n}} 路 · {{limit(selected,n)?'越限':state(selected)!=='VALID'?'待核':leakage(detail,n)?.enabled===false?'停用':'无越限'}}
-              </button></div>
               <template v-for="category in categories" :key="category.name">
                 <small v-if="category.items.length">{{category.name}}　显示 {{Math.min(5,category.items.length)}} / {{category.items.length}}</small>
                 <div v-for="a in category.items.slice(0,5)" :key="a.alarmId" class="signal-line">
@@ -431,7 +452,7 @@ refresh()
             </section>
             <section class="panel" v-for="b in detail.blocks" :key="b.block" :data-block="b.block">
               <div class="bar">
-                <h3>{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
+                <h3>{{b.block==='C72'?loop+' 路测量 · ':b.block==='C00'?'整机状态 · ':''}}{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
                 <span>{{b.reason}}　{{time(b.reading.receivedAt)}}</span>
                 <span>最近通信 {{b.lastResult || '—'}} · 线路 {{b.line.task}} / {{b.line.storage}}</span>
                 <span class="spacer"></span>{{b.reading.ruleVersion}}
@@ -452,7 +473,8 @@ refresh()
               </table>
             </section>
           </div>
-          <aside><LivePanel v-if="active" v-model:minutes="minutes" :device="detail" :target="active" :series="seriesFor(detail)" :levels="levels" :tone="tone(detail)" @history="historyForFocus"/>
+          <aside><LivePanel v-if="active" v-model:minutes="minutes" :device="detail" :target="active" :series="seriesFor(detail)" :levels="levels" :tone="tone(detail)"
+            :offline="info(detail).offline" @loop="selectCard(detail,$event)" @metric="trendMetric=$event" @history="historyForFocus"/>
             <section class="box info"><h2>终端信息</h2>
               <p>站点　{{station.name}}</p><p>模块　{{labels[module]}}</p>
               <p>总线　{{detail.busId}}　/　从站 {{detail.slaveAddr}}</p>
@@ -473,56 +495,28 @@ refresh()
       <div v-else-if="!shown.length" class="box empty">本页无匹配状态的设备　<button class="link" @click="status=''">清除筛选</button></div>
       <div v-else-if="list" class="box ledger">
         <div class="bar"><h2>设备台账</h2><button @click="section='devices'">管理设备</button></div>
-        <table><thead><tr><th>设备名称</th><th>编号</th><th>整机位置</th><th>总线 / 从站</th><th v-if="!current">热释离子数</th><th>通信</th><th>采集时效</th><th>操作</th></tr></thead>
+        <table><thead><tr><th>设备名称</th><th>编号</th><th>整机位置</th><th>总线 / 从站</th><th>{{current?'总泄漏电流（原始字）':'热释离子数'}}</th><th>通信</th><th>采集时效</th><th>操作</th></tr></thead>
           <tbody><tr v-for="d in shown" :key="d.deviceId" :class="{picked:d===focus}" @click="selectCard(d)">
             <td>{{d.name}}<div v-if="enabled" :class="{hot:events(d.deviceId).length}">{{deviceSummary(d.deviceId)}}</div></td><td>{{d.deviceId}}</td><td class="install-text" :title="d.location">{{d.location||'未定位'}}</td><td>{{d.busId}} / {{d.slaveAddr}}</td>
             <td v-if="!current">{{info(d).point?.value??'—'}} {{info(d).point?.unit}}</td>
+            <td v-else class="ledger-loops"><div>
+              <button v-for="c in info(d).circuits" :key="c.loopNo" :class="{hot:c.limit,picked:d===focus&&c.loopNo===loop}"
+                :title="c.alias+' · '+(c.location||'未定位')" @click.stop="selectCard(d,c.loopNo)">{{c.loopNo}} 路 {{c.raw??'—'}} {{c.limit?'越限':c.enabled?'':'停用'}}</button>
+            </div></td>
             <td>{{info(d).communication}}</td>
             <td><div v-for="b in d.blocks" :class="b.freshness">{{b.block}} · {{labels[b.freshness]}}</div></td>
-            <td><button class="link" @click.stop="openDevice(d.deviceId)">详情 ›</button></td>
+            <td><button class="link" @click.stop="openDevice(d.deviceId,loopFor(d))">详情 ›</button></td>
           </tr></tbody>
         </table>
       </div>
-      <div v-else-if="!current" class="deck smoke-grid" :class="'count-'+pageSize">
-        <SmokeCard v-for="d in shown" :key="d.deviceId" :device="d" :info="info(d)" :selected="d===focus"
+      <div v-else class="deck device-grid" :class="[current?'currents':'smoke-grid','count-'+pageSize]">
+        <DeviceCard v-for="d in shown" :key="d.deviceId" :device="d" :info="info(d)" :selected="d===focus" :loop="loopFor(d)"
           :series="seriesFor(d)" :state="enabled?state(d.deviceId):undefined" :summary="deviceSummary(d.deviceId)"
-          @select="selectCard(d)" @detail="openDevice(d.deviceId)" @alarms="alarms('active',d.deviceId)"/>
-      </div>
-      <div v-else class="deck currents" :class="{solo:shown.length===1}">
-        <article class="sensor" v-for="d in shown" :key="d.deviceId" :data-id="d.deviceId"
-          :class="{selected:d===focus}" @click="selectCard(d)" @dblclick="openDevice(d.deviceId)">
-          <div class="row"><strong :title="d.name">{{d.name}}</strong><span class="fill"></span>
-            <button class="device-heading link" @click.stop="openDevice(d.deviceId)">详情 <ico n="right"/></button>
-          </div>
-          <div class="code">{{d.deviceId}}　·　{{d.busId}} / 从站 {{d.slaveAddr}}</div>
-          <div v-if="enabled" class="signal-line">
-            <button :class="events(d.deviceId).length?'hot':'blue'" @click.stop="alarms('active',d.deviceId)">{{deviceSummary(d.deviceId)}}</button>
-            <small :class="state(d.deviceId)==='VALID'?'FRESH':'warning'">{{states[state(d.deviceId)] || state(d.deviceId)}}</small>
-          </div>
-          <section v-for="b in d.blocks" :key="b.block" class="block">
-            <div class="row stamp"><span>{{b.block}}</span><span class="state" :class="b.freshness" :title="b.reason||''">
-              <i class="dot"></i>{{labels[b.freshness]}}</span>
-              <span class="fill"></span><small :title="time(b.reading.receivedAt)">{{time(b.reading.receivedAt).slice(11,19)||'—'}}</small>
-            </div>
-            <div v-if="b.block==='C72'" class="loops">
-              <button v-for="no in loops(d)" :key="no" class="loop-tile circuit" :class="{selected:d===focus&&no===loop,red:limit(d.deviceId,no)}"
-                @click.stop="openDevice(d.deviceId,no)" @focus="selectCard(d,no)" @mouseenter="selectCard(d,no)">
-                <span>{{no}} 路 {{limit(d.deviceId,no)?'· 越限':leakage(d,no)?.enabled===false?'· 停用':''}}</span>
-                <b>{{leakage(d,no)?.raw??'—'}}</b><small class="install-text" :title="d.loopLocations[no]">{{d.loops.find(l=>l.loopNo===no)?.alias || d.loopLocations[no] || '未定位'}}</small>
-              </button>
-            </div>
-            <div v-else class="values">
-              <div v-for="p in b.reading.points" :key="p.metric">
-                <small><ico :n="({temperature:'temp',humidity:'water',voltage:'bolt'} as Record<string,string>)[p.metric]||'chart'"/>{{labels[p.metric]||p.metric}}</small>
-                <div><b>{{p.hex??p.value??'—'}}</b> {{p.unit}}</div>
-              </div>
-            </div>
-            <small class="reason" v-if="b.reason">{{b.reason==='OFFLINE'?'通信离线':b.reason}}</small>
-          </section>
-        </article>
+          @select="selectCard(d)" @detail="openDevice(d.deviceId,$event)" @alarms="alarms('active',d.deviceId)"/>
       </div>
       <div v-if="!selected" class="row pager">
         <ReferenceBar v-if="!current" v-model="levels"/>
+        <small v-else>总泄漏电流（原始字） · 点击回路查看详情</small>
         <span class="fill"></span>
         <small>{{!devices.length && (busy || error) ? '本页 —' : '本页 '+shown.length+' / '+devices.length+' 台'}}</small>
         <button id="device-nav" @click="section='devices'">设备管理</button>
@@ -533,7 +527,7 @@ refresh()
     </section>
     <aside v-if="!selected">
       <LivePanel v-if="focus&&active" v-model:minutes="minutes" :device="focus" :target="active" :series="seriesFor(focus)" :levels="levels" :tone="tone(focus)"
-        home :offline="!current && info(focus).offline" @detail="openDevice(focus.deviceId,loop)" @history="historyForFocus"/>
+        home :offline="info(focus).offline" @loop="selectCard(focus,$event)" @detail="openDevice(focus.deviceId,loop)" @history="historyForFocus"/>
       <section v-else class="box"><h2>实时趋势</h2><p class="muted">暂无可显示的指标</p></section>
       <section v-if="enabled" class="box alarms">
         <div class="row"><h2>最新活动事件</h2><span class="fill"></span><button class="link" @click="alarms('history')">全部事件 <ico n="right"/></button></div>

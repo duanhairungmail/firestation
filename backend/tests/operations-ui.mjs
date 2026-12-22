@@ -192,10 +192,15 @@ async function check() {
   console.log('PASS 全站多异常、提示音、静音无下行、单项恢复、先后确认、统计、回路过滤、时区和 CSV')
   await click('剩余电流')
   await visible('.loop-tile.red')
+  for (const key of ['limit','fault','']) {
+    await page.selectOption('[aria-label=本页时效]',key)
+    await visible('[data-id=C-A].current-card.red')
+  }
   assert.deepEqual(await page.locator('.loop-tile').evaluateAll(nodes=>nodes.map(n=>n.classList.contains('red'))),[true,false,false,false,false,true])
   for (const [width,height] of [[1440,900],[1920,1080],[1280,720]]) {
     await page.setViewportSize({width,height})
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    assert.ok(await page.locator('.current-card').evaluate(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1),'六路卡片内容越界')
     assert.ok(await page.locator('.pager').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),'分页栏未完全显示')
   }
   await page.screenshot({path:'target/ops-current.png'})

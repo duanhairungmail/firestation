@@ -4,20 +4,23 @@ import { devicePath, message, request, type Latest, type Page, type Point, type 
 export type Target = { block: string, point: Point }
 export type Sample = { t: number, v: number, id: string, quality: string }
 export type Series = { samples: Sample[], error: string, more?: string, limited?: boolean }
-export function primary(d: Latest, no: number) {
+export function primary(d: Latest, no: number, metric='totalLeakage') {
   const current = d.module === 'current'
   const b = d.blocks.find(b=>b.block===(current?'C72':'S01'))
-  const point = b?.reading.points.find(p=>current ? p.scopeNo===no && p.metric==='totalLeakage' : p.metric==='smokeline')
+  const point = b?.reading.points.find(p=>current ? p.scopeNo===no && p.metric===metric : p.metric==='smokeline')
   return b && point ? {block:b.block,point} : undefined
 }
 
-// 同一页的卡片和右侧大图共享样本。只给可见的极早期设备及选中的电流回路补查一次历史。
-export function useTrends(source:()=>Latest[], loop:()=>number, focus:()=>Latest|undefined, minutes:()=>number) {
+// 卡片和大图共享样本。每台电流设备只补查展示中的一路，回路和指标都参与缓存键。
+export function useTrends(source:()=>Latest[], targetFor:(d:Latest)=>Target|undefined, focus:()=>Latest|undefined, minutes:()=>number) {
   const series = reactive(new Map<string,Series>())
   const pending = new Map<string,AbortController>()
   // 避免高频站点无限翻页。仅右侧选中设备扩展时窗，其余卡片只需第一批。
   const maxSamples = 3600
-  const key = (d: Latest) => JSON.stringify([d.module,d.deviceId,d.module==='current'?loop():0])
+  function key(d:Latest) {
+    const p=targetFor(d)?.point
+    return JSON.stringify([d.module,d.deviceId,p?.scopeNo,p?.metric])
+  }
   function merge(id:string, target:Target, readings:Reading[]) {
     const data = series.get(id)!
     const byBatch = new Map(data.samples.map(p=>[p.id,p]))
@@ -69,11 +72,10 @@ export function useTrends(source:()=>Latest[], loop:()=>number, focus:()=>Latest
     pending.delete(id)
     series.delete(id)
   }
-  watch([source,loop,focus,minutes],([devices,no])=>{
+  watch([()=>source().map(d=>({d,target:targetFor(d)})),focus,minutes],([devices])=>{
     const keep = new Set<string>()
-    for (const d of devices) {
+    for (const {d,target} of devices) {
       const id = key(d)
-      const target = primary(d,no)
       const r = d.blocks.find(b=>b.block===target?.block)?.reading
       if (!target || !r?.sampleId || r.receivedAt==null) continue
       keep.add(id)
