@@ -1,6 +1,6 @@
 # 告警与设备控制联调
 
-使用项目根目录的 [告警控制联调.cmd](../告警控制联调.cmd)。启动的是一套临时 W-SC 模拟站，含两条总线、三台内存设备、临时 MySQL、回环 EMQX、Java 后端和设备面板。账号、临时口令和随机 HTTP 端口显示在启动终端。面板运行期间重复启动会复用同一站，关闭面板会停止该站并释放临时数据库。
+使用项目根目录的 [告警控制联调.cmd](../告警控制联调.cmd)。启动的是一套临时 W-SC 模拟站，含两条探测器总线、两条外设专线、临时 MySQL、回环 EMQX、Java 后端和设备面板。账号、临时口令和随机 HTTP 端口显示在启动终端。面板运行期间重复启动会复用同一站，关闭面板会停止该站并释放临时数据库。
 
 双击联调入口同时打开网页与桌面端。只打开一端时使用 `.\告警控制联调.cmd --desktop` 或 `.\告警控制联调.cmd --browser`。两端分别登录，使用同一个联调窗口的临时口令。先前已打开的「采集只读」窗口仍连接原站，请在新开的「模拟站 · 联调」窗口中查看。页面最小化或切到后台时可能暂停轮询，重新可见后会复查。
 
@@ -9,6 +9,34 @@
 联调脚本会传入 `--simulation.operations-enabled=true`。前端只在站点接口的 simulation 和 operationsEnabled 均为 true 时显示联调操作。固定帧站的设备采集仍为只读。两种站均支持[站点档案](README.md#站点档案)编辑。
 
 两种入口也支持[通信档案](README.md#通信档案)。本面板只模拟预设的 S-A、S-B、C-A，新增档案不会自动生成面板硬件，未接入的从站会超时。如需使用固定帧只读站，先关闭联调面板再打开「网页端入口」。活动告警阻止设备停用，已发生的告警保留当时记录的安装位置。
+
+## 共享外设
+
+临时站自动安装 [09-peripherals.sql](db/09-peripherals.sql) 并传入 `--simulation.peripherals-enabled=true`。已有常驻模拟库需要在对应站库一次性执行该脚本，按 [lab.py](simulator/lab.py) 的 `_runtime_grants` 给运行账号分配五张新表的最小权限，并给测试 Broker 增加专线主题，最后开启此参数并重启。安装开关默认为关闭，旧库未升级时仍可运行原采集计划。运行账号只读并追加原始采样与通信异常，不能修改原始批次。
+
+| 设备 | 模拟网关主题前缀 | 固定读计划 | 换算 |
+|---|---|---|---|
+| DC:1 · DJSU2108 | firetopic/sim_meter | 从站 1，03，起点 0，17 字 | 字 0 为电压，字 7～14 为尖峰平谷 |
+| AC:2 · DDSU2108 | firetopic/sim_meter | 从站 2，03，起点 0，14 字 | 字 6 为电压，字 11～12 为功率因数、频率 |
+| IO:1 · JY-DAM0404 | firetopic/sim_io | 从站 1，01，起点 0，4 位 | 低四位按通道 1～4 排列，未使用位必须为零 |
+
+每条专线用前缀加 `/down` 发请求，加 `/up` 接收。QoS 0，禁用保留消息。共用原采集调度、线路隔离、会话校验及存储故障恢复。公共表计独立于模块引用，改引用不改读计划。固定网关名、地址和专线仅用于回环模拟网关，不连接现场串口。
+
+模拟规则 SIM-U32-1 以 0.1 V 为一计数。双字量按无符号高字在前演算，另留有符号首字乘 256 加次字的旧算法对照。电流、功率、电量分别除以 1000、10000、100。实际表显、旧接口、倍率和字序待核。两表独立低压计数，交流 198 V / 2 次，直流 21 V / 4 次。等于或超过限值即清零并恢复，超时只记中断。重启保留原计数与历史，必须有本会话的新有效批次才能显示在线。确认仅记站内管理员和时间。阈值与恢复口径均待实机确认。
+
+站内接口前缀为 `/api/v1`，沿用管理员登录会话。
+
+| 请求 | 说明 |
+|---|---|
+| GET /peripherals、/meters/latest、/io/latest | 传 module=smoke 或 current。查询全部外设、两表或四路线圈，读取结果包含引用状态、最后有效批次和通信质量 |
+| PUT /peripherals/{ac、dc 或 io} | module、revision 和 view，支持 bound、unbound、off |
+| GET /reports/meters、/meters/alarms/history | type=ac 或 dc。from、to 为含起不含末的毫秒时间。page 从 1 开始，limit 默认 20，最大 100。order 为 asc 或 desc。续页传首批 ceiling |
+| POST /meters/{type}/alarms/confirm | 仅传 alarmId。按物理表核对，重复确认返回首次确认结果 |
+| GET /devices/{id}/io | loop 默认为 0 表示整机。具体回路传 1～6，links 为匹配的关系 |
+| GET /io/bindings | 查询全站关系和 revision |
+| POST /io/bindings/preview、PUT /io/bindings | 传 revision、networkRevision、channel、signal 和 targets。signal 为 alarm 或 fault。每个目标传 deviceId 和 loop。仅替换选定通道同类事件的关系。冲突或版本过期返回 409 |
+
+在 backend 下设置 JAVA_HOME 和 `$env:PYTHONPATH="$PWD/target/py03"` 后，执行 `python -B -X utf8 tests/power.py --ui`。专项测试使用独立 MySQL、EMQX、联调网关和 Chrome。查看 `target/power-c07.json` 的读帧、计数、绑定和事件记录，以及 `target/c07-*.png` 页面截图。运行完整回归时此项已包含在 `tests/simulation.py` 中。
 
 ## 启动条件
 

@@ -7,6 +7,8 @@ import cn.firestation.station.StationCatalog;
 import cn.firestation.station.StationConfig;
 import cn.firestation.station.StationConfig.Bus;
 import cn.firestation.storage.Sample;
+import cn.firestation.storage.PeripheralStore;
+import cn.firestation.storage.PollWriter;
 import cn.firestation.storage.SampleWriter;
 import org.eclipse.paho.client.mqttv3.MqttException;
 import org.slf4j.Logger;
@@ -39,7 +41,8 @@ public final class PollCoordinator {
     private final String configVersion;
     private final StationCatalog catalog;
     private final MqttTransport mqtt;
-    private final SampleWriter writer;
+    private final boolean peripheralsEnabled;
+    public boolean peripheralsEnabled() { return peripheralsEnabled; }
     private final ScheduledExecutorService executor;
     public record LineState(String task, long progressAt, String exitReason, boolean expectedStop,
                             String storage, Long gapStartedAt, Long recoveredAt) {}
@@ -60,6 +63,12 @@ public final class PollCoordinator {
     public PollCoordinator(StationCatalog catalog, MqttTransport mqtt, SampleWriter writer,
                            boolean boundedResidual, boolean pollingEnabled, String runId,
                            java.util.concurrent.locks.Lock planLock, long revision, int previousGuard) {
+        this(catalog, mqtt, writer, boundedResidual, pollingEnabled, runId, planLock, revision, previousGuard, null);
+    }
+
+    public PollCoordinator(StationCatalog catalog, MqttTransport mqtt, SampleWriter writer,
+                           boolean boundedResidual, boolean pollingEnabled, String runId,
+                           java.util.concurrent.locks.Lock planLock, long revision, int previousGuard, PeripheralStore peripherals) {
         this.runId = runId;
         this.planLock = planLock;
         this.previousGuard = previousGuard;
@@ -68,10 +77,14 @@ public final class PollCoordinator {
         this.catalog = catalog;
         this.config = catalog.config();
         this.mqtt = mqtt;
-        this.writer = writer;
+        peripheralsEnabled = peripherals != null && peripherals.enabled();
         configVersion = UUID.nameUUIDFromBytes((config.toString()+revision).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-        workers = config.buses().stream().map(BusWorker::new).toList();
-        executor = Executors.newScheduledThreadPool(config.buses().size() + 1);
+        workers = new java.util.ArrayList<>();
+        config.buses().forEach(b -> workers.add(new BusWorker(b, writer, catalog.plans())));
+        // 固定模拟专线在模块引用之外登记一次，共用原有会话、隔离和提交时序。
+        if (peripheralsEnabled) PeripheralStore.BUSES.forEach(b ->
+                workers.add(new BusWorker(b, peripherals, PeripheralStore.PLANS)));
+        executor = Executors.newScheduledThreadPool(workers.size() + 1);
     }
 
     public void start() {
@@ -187,13 +200,16 @@ public final class PollCoordinator {
                         new Confirmation(null, last.sampleId(), last.receivedNanos(), last.failure()));
             });
         }
-        BusWorker(Bus bus) {
+        private final PollWriter writer;
+
+        BusWorker(Bus bus, PollWriter writer, List<ReadPlan> source) {
+            this.writer = writer;
             this.bus = bus;
             var timing = catalog.timing(bus.id());
             guardMs = timing.guardMs();
             slot = new RequestSlot(bus.id(), boundedResidual, System::nanoTime);
             mqtt.bind(bus, slot);
-            this.plans = catalog.plans().stream().filter(p -> bus.id().equals(p.busId())).toList();
+            this.plans = source.stream().filter(p -> bus.id().equals(p.busId())).toList();
             if (plans.isEmpty()) state = new LineState("IDLE", System.currentTimeMillis(), null, true, "NOT_PAUSED", null, null);
             plans.forEach(p -> snapshots.put(p, PollPlan.from(p, config, configVersion, timing)));
         }
@@ -430,6 +446,11 @@ public final class PollCoordinator {
                     // 在事件写入前一次发布终态。写事件失败导致的整线暂停不能被覆盖。
                     failed(plan, ctx.sentAt(), outcome);
                     if ("TIMEOUT".equals(outcome)) timeouts++;
+                    try {
+                        writer.interrupted(plan.device().module(), outcome);
+                    } catch (RuntimeException error) {
+                        pause(requestId, null, error);
+                    }
                     report(requestId, outcome, ctx.sentAt(), 1);
                 }
                 flushRejects(requestId);

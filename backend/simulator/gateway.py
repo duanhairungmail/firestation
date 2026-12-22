@@ -35,6 +35,9 @@ class Gateway:
         self.topics = [prefix + "down" for prefix in LINES.values()]
         if runner is not None:
             self.topics.extend(prefix + "ops/down" for prefix in LINES.values())
+        if hasattr(runner, "peripherals"):
+            from peripherals import IO, METER
+            self.topics.extend([IO, METER])
         self.ready = False
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="gateway-03",
                                   clean_session=True, protocol=mqtt.MQTTv311)

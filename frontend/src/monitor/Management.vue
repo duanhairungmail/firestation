@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { labels, time, type Latest, type Module, type Station, type StationProfile } from './api'
+import PowerPanel from './PowerPanel.vue'
+import ContactPanel from './ContactPanel.vue'
+import type {Link, Meter, Peripheral} from './peripherals'
 import ProfilePanel from './ProfilePanel.vue'
 import InstallationPanel from './InstallationPanel.vue'
 import NetworkPanel from './NetworkPanel.vue'
@@ -10,14 +13,15 @@ import type {ReferenceState} from './alarmConfig'
 
 const titles = {
   site:'站点信息', gateways:'网关管理', buses:'通信线路', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
-  parameters:'设备参数设置', config:'告警配置', io:'报警信号 IO 管理', settings:'系统设置',
+  parameters:'设备参数设置', config:'告警配置', io:'干接点管理', settings:'系统设置',
   alarms:'告警记录', alarmStats:'设备告警统计', stats:'设备统计', power:'电源管理', audit:'日志查询',
 }
 export type Section = keyof typeof titles
 const props = defineProps<{
+  powerType:Meter, peripherals:Peripheral[], links:Link[],
   initial: Section, station: Station, references:ReferenceState, module: Module, device?: Latest, loop: number, error: string, state:(id:string)=>string
 }>()
-const emit = defineEmits<{close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?]}>()
+const emit = defineEmits<{refreshPeripherals:[], close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?]}>()
 const profilePanel = ref<InstanceType<typeof ProfilePanel>>()
 const alarmPanel=ref<InstanceType<typeof AlarmConfigPanel>>()
 const parameterPanel = ref<InstanceType<typeof ParameterPanel>>()
@@ -55,7 +59,7 @@ const current = computed(() => props.module === 'current')
 const networkTab = computed(() => tab.value === 'gateways' || tab.value === 'buses' ||
   tab.value === 'devices' ? tab.value : undefined)
 const installationTab=computed(()=>tab.value==='loops'||tab.value==='locations'?tab.value:undefined)
-const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => (k !== 'power' || !current.value) && (k !== 'loops' || current.value)))
+const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => (props.station.peripheralsEnabled || (k!=='power' && k!=='io')) && (k !== 'loops' || current.value)))
 onMounted(() => dialog.value?.showModal())
 
 // 站点计划覆盖整站。按设备编号去重，不能用区块数或首页当前页推算设备总数。
@@ -74,21 +78,20 @@ const pending = computed<Partial<Record<Section, Preview>>>(() => ({
       : ['基础信息','设置参数','告警参数','工厂参数'],
     actions: current.value ? ['读取','设置','回路设置','告警清除'] : ['读取','设置','消音','复位','自检']
   },
-  io: { fields:['输出端口','关联设备','输出状态'], actions:['设备选型','切换输出','保存'] },
   settings: { fields:['用户管理','采集任务周期'], actions:['新增用户','保存','暂停采集','数据备份','数据还原','软件升级'] },
   alarms: { columns:['发生时间','设备名称','位置','告警类型','告警内容','状态','确认人'], actions:['查询','确认','全部确认','导出 CSV'] },
   alarmStats: { columns:['设备名称','告警类型','发生次数','已确认','未确认'], actions:['查询','导出 CSV'] },
-  power: { columns:['采集时间','交流电压','直流电压','电源状态'], actions:['数据查询','告警查询','告警复位'] },
   audit: { columns:['操作时间','账号','模块','操作','目标','结果'], actions:['查询','重置','导出 CSV'] },
 }))
 const preview = computed(() => pending.value[tab.value])
 </script>
 
 <template>
-<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab||tab==='parameters'||tab==='config'}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
+<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab||tab==='parameters'||tab==='config'||tab==='io'||tab==='power'}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
   <div class="bar">
     <h2 id="section-title">{{titles[tab]}}</h2>
     <span v-if="preview" class="pending">暂未开放</span>
+    <span v-else-if="tab==='io'||tab==='power'" class="blue">模拟专线 · 只读采集</span>
     <span v-else-if="tab==='config'" class="blue">站端配置 · {{enabled?'模拟联调':'仅配置与预览'}}</span>
     <span v-else-if="tab==='parameters'" class="blue">模拟站 · 设备读写</span>
     <span v-else-if="tab!=='site' && !networkTab && !installationTab" class="blue">只读</span>
@@ -105,6 +108,10 @@ const preview = computed(() => pending.value[tab.value])
     <section class="management-content" :key="tab">
       <p v-if="error" role="alert">{{error}}　数据更新已暂停</p>
       <ProfilePanel v-if="tab==='site'" ref="profilePanel" :station="station" @profile="emit('profile',$event)"/>
+      <PowerPanel v-else-if="tab==='power'" :items="peripherals" :module="module" :initial="powerType"
+        :now="station.serverTime" @refresh="emit('refreshPeripherals')" @back="close"/>
+      <ContactPanel v-else-if="tab==='io'" :item="peripherals.find(p=>p.type==='io')" :module="module" :links="links"
+        :station="station" @refresh="emit('refreshPeripherals')"/>
       <AlarmConfigPanel v-else-if="tab==='config'" ref="alarmPanel" :station="station" :module="module"
         :initial="device?.deviceId" :loop="loop" :references="references" @parameters="openParameters"/>
       <ParameterPanel v-else-if="enabled && tab==='parameters'" ref="parameterPanel" :station="station" :module="module"

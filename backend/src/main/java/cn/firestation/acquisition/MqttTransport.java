@@ -22,7 +22,7 @@ public final class MqttTransport {
     private static final Logger log = LoggerFactory.getLogger(MqttTransport.class);
     private final StationConfig config;
     private final AtomicReference<Session> active = new AtomicReference<>();
-    private final Map<String, RequestSlot> byTopic = new HashMap<>();
+    private final Map<String, RequestSlot> byTopic = new java.util.LinkedHashMap<>();
     private final Map<String, SimulationChannel> simulationTopics = new HashMap<>();
 
     void bindSimulation(String topic, SimulationChannel receiver) {
@@ -68,13 +68,13 @@ public final class MqttTransport {
             }
             options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
             client.connect(options);
-            for (Bus bus : config.buses()) {
+            for (String topic : byTopic.keySet()) {
                 // QoS 0 是此模拟契约唯一允许的授予等级。0x80 表示 Broker 拒绝。
-                var token = client.subscribeWithResponse(bus.up(), 0);
+                var token = client.subscribeWithResponse(topic, 0);
                 if (token.getGrantedQos().length != 1 || token.getGrantedQos()[0] != 0) {
-                    throw new IllegalStateException(bus.id() + " SUBACK");
+                    throw new IllegalStateException(topic + " SUBACK");
                 }
-                log.info("MQTT SUBACK topic={} qos=0", bus.up());
+                log.info("MQTT SUBACK topic={} qos=0", topic);
             }
             for (String topic : simulationTopics.keySet()) {
                 int[] qos = client.subscribeWithResponse(topic, 0).getGrantedQos();
@@ -85,7 +85,7 @@ public final class MqttTransport {
             active.set(previous);
             if (current() != previous) throw new IllegalStateException("订阅期间断线");
             outage = false;
-            log.info("MQTT 已确认订阅，线路数={}", config.buses().size());
+            log.info("MQTT 已确认订阅，线路数={}", byTopic.size());
         } catch (MqttException | RuntimeException error) {
             retire();
             if (!outage) log.warn("MQTT 离线或订阅失败，等待重连 {}", error.getClass().getSimpleName());

@@ -207,6 +207,14 @@ async function check() {
   await count(0,0)
   const desktop = await desktopWindow()
   const clients = [page,desktop]
+  // 桌面端从同一站端读外设，打开页面不会产生设备写请求。
+  await desktop.locator('[data-power=dc]').filter({hasText:'24.7 V'}).click()
+  await desktop.locator('.power-panel .latest').filter({hasText:'8.09'}).waitFor()
+  await desktop.getByRole('button',{name:'干接点管理',exact:true}).click()
+  await desktop.locator('.contacts tbody tr').filter({hasText:'DO 3'}).filter({hasText:'开'}).waitFor()
+  await desktop.locator('.management').getByRole('button',{name:'关闭',exact:true}).click()
+  await page.locator('[data-power=ac]').filter({hasText:'228.3 V'}).waitFor()
+  console.log('PASS Electron 直流电表与干接点读回')
   await sameReading(clients,0,0,0)
   // Windows 桌面滚动条会占据布局宽度，Chrome 无头模式则不占。对齐可用区域后只容许像素取整。
   const viewport = await desktop.evaluate(()=>({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight}))
@@ -239,9 +247,9 @@ async function check() {
   for (const client of clients) {
     const fits = await client.locator('[data-id=S-A].smoke-card').evaluate(card=>{
       const code = card.querySelector('.code')
-      return code.clientHeight>=code.scrollHeight && card.scrollHeight<=card.clientHeight+1
+      return [code.clientHeight,code.scrollHeight,card.scrollHeight,card.clientHeight]
     })
-    assert.ok(fits,'告警换行后应完整显示设备编号和卡片内容')
+    assert.ok(fits[0]>=fits[1] && fits[2]<=fits[3]+1,'告警换行后应完整显示设备编号和卡片内容 '+JSON.stringify(fits))
   }
   await desktop.screenshot({path:'target/ops-desktop-shared.png'})
   await page.waitForFunction(()=>window.tones>=2)

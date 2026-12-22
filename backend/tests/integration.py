@@ -13,10 +13,12 @@ from p01 import HOST, REQUESTS, REPLIES, app, mysql, subscribe, exchange, wait_f
 from lab import ADMIN, TARGET, station_archive
 from launcher import open_clients, operations_port, station_running
 from scenario import seal
+from peripherals import Peripherals, IO, METER
 
 
 def simulate(listener, stop=None, observed=None):
-    """入口临时站允许重新订阅。仅对四种已知读块套用样帧，不响应写入和任意寄存器。"""
+    """入口临时站允许重新订阅。仅对已知读块套用样帧，不响应写入和任意寄存器。"""
+    rack = Peripherals()
     templates = {bytes.fromhex(req)[1:6]: bytes.fromhex(reply)[1:-2]
                  for req, reply in zip(REQUESTS, REPLIES)}
     while not stop or not stop.is_set():
@@ -39,7 +41,7 @@ def simulate(listener, stop=None, observed=None):
                         conn.sendall(b'\xd0\x00')
                     elif kind == 0x82:
                         topic = body[4:-1]
-                        if (not re.fullmatch(rb'firetopic/sim-[a-z0-9-]{1,24}/up', topic)
+                        if (topic not in (b"firetopic/sim_meter/up", b"firetopic/sim_io/up") and not re.fullmatch(rb'firetopic/sim-[a-z0-9-]{1,24}/up', topic)
                                 or body[2:4] != len(topic).to_bytes(2) or body[-1:] != b'\x00'):
                             break
                         topics.add(topic)
@@ -49,12 +51,17 @@ def simulate(listener, stop=None, observed=None):
                         down, frame = body[2:offset], body[offset:]
                         up = down.removesuffix(b'/down') + b'/up'
                         if (up not in topics or not down.endswith(b'/down') or len(frame) != 8
-                                or not 1 <= frame[0] <= 247 or seal(frame[:6]) != frame
-                                or frame[1:6] not in templates):
+                                or not 1 <= frame[0] <= 247 or seal(frame[:6]) != frame):
+                            continue
+                        if down in (METER.encode(), IO.encode()):
+                            _, reply = rack.reply(down.decode(), frame)
+                        elif frame[1:6] in templates:
+                            reply = seal(frame[:1] + templates[frame[1:6]])
+                        else:
                             continue
                         if observed is not None:
                             observed.add((down, frame.hex()))
-                        data = len(up).to_bytes(2) + up + seal(frame[:1] + templates[frame[1:6]])
+                        data = len(up).to_bytes(2) + up + reply
                         n = len(data)
                         size = bytes([n]) if n < 128 else bytes([128 + n % 128, n // 128])
                         conn.sendall(b'\x30' + size + data)
@@ -174,7 +181,8 @@ def run(serve=False, on_ready=None):
         listener.settimeout(15)
         port = listener.getsockname()[1]
         # 固定帧逐条核对读请求，意外下行直接终止夹具。
-        with app(db, port, period=3000 if serve else 250, name='integration.log') as api:
+        with app(db, port, period=3000 if serve else 250, name='integration.log',
+                 extra=['--simulation.peripherals-enabled=true'] if serve else []) as api:
             api.login()
             if serve:
                 print(f'本机临时模拟站 http://{HOST}:{api.port}/  账号 admin  临时口令 {ADMIN}', flush=True)

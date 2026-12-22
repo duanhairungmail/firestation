@@ -42,13 +42,16 @@ public final class FrameValidator {
         boolean exception = function == (requestedFunction | 0x80);
         if (!exception && function != requestedFunction) return Result.WRONG_FUNCTION;
         int bytes = Byte.toUnsignedInt(response[2]);
-        if (!exception && (bytes & 1) != 0) return Result.ODD_BYTE_COUNT;
-        if (!exception && bytes != 2 * count) return Result.BYTE_COUNT;
+        if (!exception && requestedFunction != 1 && (bytes & 1) != 0) return Result.ODD_BYTE_COUNT;
+        if (!exception && bytes != (requestedFunction == 1 ? (count + 7) / 8 : 2 * count)) return Result.BYTE_COUNT;
         int expected = exception ? 5 : 5 + bytes;
         if (response.length < expected) return Result.SHORT_FRAME;
         if (response.length != expected) return Result.LENGTH;
         int crc = Byte.toUnsignedInt(response[expected - 2]) | Byte.toUnsignedInt(response[expected - 1]) << 8;
         if (crc16(response) != crc) return Result.BAD_CRC;
+        // 01 响应低位在前。未使用的高位不能携带其它通道的数据。
+        if (!exception && function == 1 && count % 8 != 0
+                && (Byte.toUnsignedInt(response[2 + bytes]) >>> (count % 8)) != 0) return Result.BYTE_COUNT;
         return exception ? Result.EXCEPTION : Result.VALID;
     }
 
@@ -56,6 +59,10 @@ public final class FrameValidator {
     static int[] words(byte[] frame, int count) {
         int[] result = new int[count];
         for (int i = 0; i < count; i++) {
+            if (frame[1] == 1) {
+                result[i] = (frame[3 + i / 8] >>> (i % 8)) & 1;
+                continue;
+            }
             int offset = 3 + 2 * i;
             result[i] = Byte.toUnsignedInt(frame[offset]) << 8 | Byte.toUnsignedInt(frame[offset + 1]);
         }

@@ -35,10 +35,14 @@ node_modules/
 !/backend/tests/connected.mjs
 !/backend/tests/integration.mjs
 !/backend/tests/operations-ui.mjs
+!/backend/tests/power.py
+!/backend/tests/power-ui.mjs
 !/backend/tests/check_launcher.py
 /backend/src/test/**/*
 !/backend/src/test/**/
 !/backend/src/test/**/*AuditTest.java
+!/backend/src/test/java/cn/firestation/acquisition/PeripheralFrameTest.java
+!/backend/src/test/java/cn/firestation/storage/PeripheralReadingTest.java
 /frontend/tests/
 
 # 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置

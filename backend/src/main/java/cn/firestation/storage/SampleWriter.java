@@ -1,13 +1,12 @@
 package cn.firestation.storage;
 
-import cn.firestation.acquisition.DecodedFrame;
 import cn.firestation.station.StationConfig.Device;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** 两库共用同一读写契约。所有查询只读已提交数据，当前会话的有效时间另由调度器维护。 */
-public interface SampleWriter {
+public interface SampleWriter extends PollWriter {
     final class IncompleteBatch extends IllegalStateException {
         public final String sampleId;
         public IncompleteBatch(String sampleId) {
@@ -34,12 +33,7 @@ public interface SampleWriter {
                     Map<Integer, String> loopLocations, String location, String siteAddress,
                     List<NetworkStore.Circuit> loops) {}
 
-    void verify();
-    long maxSequence(String deviceId, String block);
     Receipt commit(Sample sample);
-    Receipt commit(DecodedFrame response);
-    Receipt reconcile(Sample sample);
-    void event(Event event);
     List<Batch> latest(Set<String> deviceIds);
     DevicePage devices(String module, String keyword, String after, int limit);
     Snapshot snapshot(Device device);

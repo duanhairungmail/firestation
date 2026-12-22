@@ -49,7 +49,7 @@ public final class MonitorQueryService {
     public record BlockStatus(String busId, String deviceId, String module, int slave, String block,
                               String profile, List<Integer> loops, String freshSampleId) {}
     public record StationView(String requestTraceId, long serverTime, String stationId, String name, long profileRevision, long networkRevision,
-                              String mode, String timeZone, boolean simulation, boolean operationsEnabled, boolean alarmConfigEnabled, String runId,
+                              String mode, String timeZone, boolean simulation, boolean operationsEnabled, boolean alarmConfigEnabled, boolean peripheralsEnabled, String runId,
                               List<String> modules, String brokerState, String storageState,
                               Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines) {}
     public record Page<T>(String requestTraceId, long serverTime, List<T> items, String nextCursor) {}
@@ -77,7 +77,7 @@ public final class MonitorQueryService {
                 p.device().loops(), status.fresh().get(p))).toList();
         // 站名来自已提交的档案快照。断库时仍能立即提供采集状态和暂停线路。
         return new StationView(trace, System.currentTimeMillis(), config.id(), name, profileRevision, networkRevision, config.mode(),
-                "Asia/Shanghai", config.simulation(), operationsEnabled, writer instanceof SampleStore db && db.hasAlarmConfig(), coordinator.runId(), catalog.modules(), broker(status),
+                "Asia/Shanghai", config.simulation(), operationsEnabled, writer instanceof SampleStore db && db.hasAlarmConfig(), coordinator.peripheralsEnabled(), coordinator.runId(), catalog.modules(), broker(status),
                 status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines());
     }
 
@@ -208,6 +208,7 @@ public final class MonitorQueryService {
         checkModule(switch (code) {
             case S01, S14 -> "smoke";
             case C00, C72 -> "current";
+            default -> throw invalid("外设请使用专用查询");
         });
         var plan = plans.stream().filter(p -> p.block() == code).findFirst()
                 .orElseThrow(() -> invalid("区块与设备不匹配"));
@@ -228,6 +229,7 @@ public final class MonitorQueryService {
 
     private static boolean supports(Block block, String metric) {
         return switch (block) {
+            case AC, DC, IO -> false;
             case S01, S14 -> SmokeDecoder.registers(block).stream().anyMatch(p -> p.metric().equals(metric));
             case C00, C72 -> CurrentDecoder.registers(block).stream().anyMatch(p -> p.metric().equals(metric));
         };
@@ -249,6 +251,7 @@ public final class MonitorQueryService {
     private static Reading resolve(ReadPlan plan, Batch batch, Map<Integer, Boolean> settings,
                                    Integer loop, String metric) {
         List<?> points = switch (plan.block()) {
+            case AC, DC, IO -> throw invalid("外设请使用专用查询");
             case C72, C00 -> CurrentValueResolver.resolve(plan, batch, settings).stream()
                     .filter(p -> loop == null || loop == p.scopeNo())
                     .filter(p -> metric == null || metric.equals(p.metric())).toList();

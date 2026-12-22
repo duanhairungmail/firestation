@@ -109,6 +109,8 @@ public final class NetworkStore {
         // 配置仍绑定原从站，避免删除后同号新设备继承旧规则。
         if (table(c, "alarm_rule"))
             history += " OR EXISTS(SELECT 1 FROM alarm_rule ar WHERE ar.device_id=d.device_id AND ar.removed=0)";
+        if (table(c, "io_link"))
+            history += " OR EXISTS(SELECT 1 FROM io_link l WHERE l.device_id=d.device_id AND l.channel_no>0)";
         String active = alarms ? "EXISTS(SELECT 1 FROM sim_alarm a WHERE a.device_id=d.device_id AND a.active_key IS NOT NULL)" : "FALSE";
         var loops = circuits(c, table(c,"loop_profile"), null);
         var devices = rows(c, "SELECT d.*,n.*, (SELECT MAX(h.revision) FROM network_change h WHERE h.kind='devices' "

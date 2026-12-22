@@ -45,12 +45,12 @@ def configure(root, port):
     conf.write_text(content + f"\nrpc.tcp_server_ip = {HOST}\nrpc.tcp_server_port = {free_port()}\n"
                     "telemetry.enabled = false\n", encoding="utf-8")
     (root / "data/loaded_plugins").write_text("{emqx_retainer, true}.\n")
-    # M07 的未知主题只允许模拟端发布；站端订阅白名单始终只有两条。
+    # M07 的未知主题只允许模拟端发布；外设专线和联调操作主题逐条授权。
     (root / "etc/acl.conf").write_text(
-        '{allow, {client, "firestation-W-SC"}, subscribe, ["firetopic/sim-a/up","firetopic/sim-b/up"]}.\n'
-        '{allow, {client, "firestation-W-SC"}, publish, ["firetopic/sim-a/down","firetopic/sim-b/down"]}.\n'
-        '{allow, {client, "gateway-03"}, subscribe, ["firetopic/sim-a/down","firetopic/sim-b/down"]}.\n'
-        '{allow, {client, "gateway-03"}, publish, ["firetopic/sim-a/up","firetopic/sim-b/up","firetopic/sim-x/up"]}.\n'
+        '{allow, {client, "firestation-W-SC"}, subscribe, ["firetopic/sim-a/up","firetopic/sim-b/up","firetopic/sim_meter/up","firetopic/sim_io/up"]}.\n'
+        '{allow, {client, "firestation-W-SC"}, publish, ["firetopic/sim-a/down","firetopic/sim-b/down","firetopic/sim_meter/down","firetopic/sim_io/down"]}.\n'
+        '{allow, {client, "gateway-03"}, subscribe, ["firetopic/sim-a/down","firetopic/sim-b/down","firetopic/sim_meter/down","firetopic/sim_io/down"]}.\n'
+        '{allow, {client, "gateway-03"}, publish, ["firetopic/sim-a/up","firetopic/sim-b/up","firetopic/sim-x/up","firetopic/sim_meter/up","firetopic/sim_io/up"]}.\n'
         '{allow, {client, "firestation-W-SC"}, subscribe, ["firetopic/sim-a/ops/up","firetopic/sim-b/ops/up"]}.\n'
         '{allow, {client, "firestation-W-SC"}, publish, ["firetopic/sim-a/ops/down","firetopic/sim-b/ops/down"]}.\n'
         '{allow, {client, "gateway-03"}, subscribe, ["firetopic/sim-a/ops/down","firetopic/sim-b/ops/down"]}.\n'

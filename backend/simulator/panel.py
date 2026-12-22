@@ -47,6 +47,8 @@ class Panel:
             kind = dev.profile if isinstance(dev, Smoke) else "六回路剩余电流"
             ttk.Radiobutton(top, text=f"{key}  {kind}  /  {bus}-{slave}", value=key,
                             variable=self.device, command=self.select).pack(side="left", padx=8)
+        if gateway:
+            button(top, "电表与干接点", self.show_peripherals)
         self.summary = tk.Label(body, anchor="w", padx=10, pady=7, font=("Microsoft YaHei UI", 11, "bold"))
         self.summary.pack(fill="x", pady=5)
         self.events = ttk.LabelFrame(body, text=" 现场条件 · 可同时触发多项 ", padding=6)
@@ -64,6 +66,29 @@ class Panel:
         self.select()
         self.write("选择设备后点击告警或故障。再点一次已选故障或回路即可单独恢复。")
         self.tick()
+
+    def show_peripherals(self):
+        window = tk.Toplevel(self.root)
+        window.title("外设样本 · 仅供读取")
+        rack = self.runner.peripherals
+        for key, name in (("ac", "交流表"), ("dc", "直流表"), ("io", "干接点")):
+            line = row(window)
+            ttk.Label(line, text=name, width=8).pack(side="left")
+            choices = [("normal", "在线"), ("offline", "断线")]
+            if key != "io":
+                choices.append(("low", "低压"))
+            for mode, label in choices:
+                button(line, label, partial(rack.states.__setitem__, key, mode))
+        line = row(window)
+        ttk.Label(line, text="线圈回放").pack(side="left")
+        for n in range(5):
+            button(line, f"仅 {n} 开" if n else "全关", partial(setattr, rack, "mask", 1 << (n-1) if n else 0))
+        state = ttk.Label(window, padding=10)
+        state.pack()
+        def update():
+            state.configure(text=f"交流 {rack.states['ac']}　直流 {rack.states['dc']}　IO {rack.states['io']}　4→1 {rack.mask:04b}")
+            window.after(300, update)
+        update()
 
     @property
     def dev(self):

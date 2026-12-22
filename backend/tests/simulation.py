@@ -14,6 +14,7 @@ CASES = {
     'connected': ['tests/connected.py'],
     'network': ['tests/network.py'],
     'operations': ['simulator/operations.py'],
+    'peripherals': ['tests/power.py', '--ui'],
     'operations-ui': ['simulator/operations.py', '--test-ui'],
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onUnmounted, watch } from 'vue'
 import { devicePath, labels, message, request, RequestError, time, type Device, type Latest, type Module, type Page, type Point, type Station, type StationProfile } from './api'
+import {usePeripherals, names, status as peripheralStatus, coil, signalName, type Kind, type Meter} from './peripherals'
 import Brand from '../Brand.vue'
 import Substation from '../Substation.vue'
 import LivePanel from './LivePanel.vue'
@@ -79,6 +80,13 @@ const devices = ref<Latest[]>([])
 const detail = computed(() => selected.value ? devices.value[0] : undefined)
 const list = ref(false)
 const section = ref<Section>()
+const {items:peripherals,links,io,error:peripheralError,update:refreshPeripherals}=usePeripherals(!!station.value.peripheralsEnabled,module)
+const powerType=ref<Meter>('ac')
+const visiblePeripherals=computed(()=>['ac','dc','io'].flatMap(kind=>peripherals.value.filter(p=>p.type===kind && p.view!=='off')))
+function managePeripheral(type:Kind) {
+  if(type!=='io') powerType.value=type
+  section.value=type==='io'?'io':'power'
+}
 const focusId = ref('')
 const pageSizes = ref({smoke:8,current:6})
 const pageSize = computed({get:()=>pageSizes.value[module.value],set:n=>pageSizes.value[module.value]=n})
@@ -351,6 +359,7 @@ refresh()
     <button :class="snapshot?.active.length?'hot':'blue'" @click="alarms()"><ico n="bell"/>全站活动 {{snapshot?.active.length??'—'}}</button>
     <button class="warning" @click="alarms('unconfirmed')">未确认 {{snapshot?.unconfirmed??'—'}}</button>
     <button @click="alarms('stats')">告警统计</button>
+    <small v-if="station.peripheralsEnabled">电表低压单独统计</small>
     <span role="status" class="warning" v-if="warning">{{warning}}</span>
     <span class="spacer"></span>
     <span v-if="soundError" role="alert">{{soundError}}</span>
@@ -369,6 +378,21 @@ refresh()
       <div><small>{{m.title}}</small><b :class="m.color">{{m.n}}</b> <small>{{m.unit}}</small></div>
     </button>
   </section>
+  <div v-if="peripheralError" role="alert">外设刷新失败 · {{peripheralError}}</div>
+  <div v-if="!selected && visiblePeripherals.length" class="supplies">
+    <button v-for="p in visiblePeripherals" :key="p.type" :data-power="p.type" @click="managePeripheral(p.type)">
+      <b>{{names[p.type]}}{{p.type!=='io'?'电源':''}}</b>
+      <span v-if="p.view==='unbound'" class="warning">未配置 · 选择共享设备</span>
+      <template v-else>
+        <strong v-if="p.type!=='io'" :class="p.alarm?'hot':p.quality==='FRESH'?'blue':'warning'">{{p.batch?.values.voltage??'--'}} V</strong>
+        <span v-if="p.alarm" class="hot">低压 · {{p.alarm.confirmedAt?'已确认':'未确认'}}</span>
+        <span v-else-if="p.batch?.lowCount" class="warning">低压 {{p.batch.lowCount}}/{{p.batch.threshold}}</span>
+        <span :class="p.quality==='FRESH'?'green':'warning'">{{peripheralStatus(p)}}</span>
+        <small v-if="p.batch" :title="time(p.batch.receivedAt)">{{p.quality==='FRESH'?'':'上次 '}}{{time(p.batch.receivedAt).slice(p.quality==='FRESH'?11:5,19)}}</small>
+      </template>
+      <ico n="right"/>
+    </button>
+  </div>
   <div v-if="station.storageState==='PAUSED'" class="warning">存储暂停 {{station.pausedBuses.join('、')}}</div>
   <div v-if="error && !records" role="alert">{{error}}　自动刷新已暂停，已有读数仅供核对。</div>
   <div :class="{work:!selected}">
@@ -434,6 +458,21 @@ refresh()
                 </small>
               </div>
               <CurrentLoops detail :info="info(detail)" :loop="loop" :state="enabled?state(selected):undefined" @choose="selectCard(detail,$event)"/>
+            </section>
+            <section v-if="io?.view==='bound'" class="panel io-detail">
+              <div class="bar"><h3>干接点 · {{io.deviceId}}</h3><span :class="io.quality==='FRESH'?'green':'warning'">{{peripheralStatus(io)}}</span>
+                <span class="spacer"></span><button @click="managePeripheral('io')">通道绑定</button>
+              </div>
+              <div v-for="n in current?[0,loop]:[0]" :key="n" class="signal-line">
+                <b>{{n?n+' 路':'整机'}}</b>
+                <template v-if="!peripheralError && links.some(l=>l.deviceId===selected&&l.loop===n)">
+                  <span v-for="l in links.filter(l=>l.deviceId===selected&&l.loop===n)" :key="l.signal">
+                    {{signalName[l.signal]}} · 通道 {{l.channel}} · {{coil(io,l.channel)}} · {{time(io.batch?.receivedAt??null)}} · 反馈未知
+                  </span>
+                </template>
+                <span v-else>{{peripheralError?'绑定待核':'未绑定'}}</span>
+              </div>
+              <small v-if="io.batch">公共读回批次 {{io.batch.sampleId}}</small>
             </section>
             <section v-if="enabled" class="panel signal-panel">
               <div class="bar">
@@ -553,7 +592,7 @@ refresh()
   </div>
   <footer class="wrap">
     <span>{{enabled?'模拟告警与控制仅供联调。':current?'总泄漏电流显示原始字，倍率、单位及状态位待核。':'告警与故障判定暂未开放。'}}时效按区块独立判定。</span>
-    <button v-if="!current" class="link" @click="section='power'">电源管理 <small class="pending">暂未开放</small></button>
+    <button v-if="station.peripheralsEnabled" class="link" @click="managePeripheral(powerType)">电源管理</button>
     <span>站点快照 {{time(station.serverTime).slice(0,19)}} (UTC+8)</span>
     <div class="row" v-if="!records">
       <select aria-label="刷新间隔" v-model.number="interval"><option v-for="n in [1,2,5,10,30]" :key="n" :value="n">{{n}} 秒</option></select>
@@ -563,7 +602,7 @@ refresh()
 </main>
 <FloorPreview ref="floor" :devices="shown" :module="module" :revision="station.networkRevision" :describe="info"
   @detail="openDevice" @locations="section='locations'"/>
-<Management v-if="section" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
+<Management v-if="section" :power-type="powerType" :peripherals="peripherals" :links="links" @refresh-peripherals="refreshPeripherals" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
   :error="error" @profile="applyProfile" @close="section=undefined" @ledger="home(true)" @alarms="alarms($event)"
   @network="homeAfterChange" @detail="managedDetail"/>
 <AlarmCenter v-if="center" :initial="center.view" :device="center.device" :alarm-id="center.alarmId" :station="station" :revision="snapshot?.active" :warning="warning"

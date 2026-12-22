@@ -19,7 +19,7 @@ from launcher import open_clients, operations_port, operations_slot
 
 
 def station(db, port):
-    return app(db, port, name='operations.log', period=500, extra=['--simulation.operations-enabled=true',
+    return app(db, port, name='operations.log', period=500, extra=['--simulation.operations-enabled=true', '--simulation.peripherals-enabled=true',
                '--spring.config.additional-location=file:./simulator/two-lines.yml'])
 
 

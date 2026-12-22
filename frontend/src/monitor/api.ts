@@ -16,6 +16,7 @@ export interface Station {
   simulation: boolean
   operationsEnabled?: boolean
   alarmConfigEnabled?: boolean
+  peripheralsEnabled?: boolean
   serverTime: number
   modules: Module[]
   brokerState: string

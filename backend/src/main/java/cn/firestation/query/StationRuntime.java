@@ -20,6 +20,8 @@ import static org.springframework.http.HttpStatus.*;
 @Component
 public final class StationRuntime {
     private final NetworkStore network;
+    private final PeripheralStore peripherals;
+    PollCoordinator.Status status() { return live.polls.status(); }
     private final OperationStore operationStore;
     private final boolean bounded, polling;
     private final String runId = UUID.randomUUID().toString();
@@ -47,10 +49,11 @@ public final class StationRuntime {
     }
 
     public StationRuntime(StationCatalog catalog, SampleStore writer, NetworkStore network,
-                          Optional<OperationStore> operations,
+                          Optional<OperationStore> operations, PeripheralStore peripherals,
                           @Value("${simulation.bounded-residual:true}") boolean bounded,
                           @Value("${simulation.polling-enabled:true}") boolean polling) {
         this.network = network;
+        this.peripherals = peripherals;
         this.operationStore = operations.orElse(null);
         this.bounded = bounded;
         this.polling = polling;
@@ -60,7 +63,7 @@ public final class StationRuntime {
 
     private Live build(StationCatalog catalog, SampleStore writer, long version, int guard) {
         var mqtt = new MqttTransport(catalog);
-        var polls = new PollCoordinator(catalog, mqtt, writer, bounded, polling, runId, gate.readLock(), version, guard);
+        var polls = new PollCoordinator(catalog, mqtt, writer, bounded, polling, runId, gate.readLock(), version, guard, peripherals);
         var ops = operationStore == null ? null : new SimulationOperations(catalog,
                 new SimulationChannel(catalog, mqtt), operationStore, polling, gate.readLock());
         return new Live(catalog, mqtt, polls, ops, new MonitorQueryService(catalog, polls, writer, ops != null));

@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timezone, timedelta
 
 from scenario import LINES, seal
+from peripherals import Peripherals, IO, METER
 
 LEVELS = ("正常", "示警", "预警", "巡警", "火警1", "火警2")
 PROFILES = ("V1.5", "申弘", "南瑞怡和")
@@ -239,6 +240,7 @@ class DeviceRunner:
             raise ValueError("PROFILE")
         self.clock = clock or (lambda: time.monotonic_ns() // 1_000_000)
         self.devices = {"S-A": Smoke(profile_a), "S-B": Smoke(profile_b), "C-A": Current(replay=current_replay)}
+        self.peripherals = Peripherals()
         self.next_mode = {}
         self.local_mode = {}
         self.pending = []
@@ -272,6 +274,14 @@ class DeviceRunner:
             setattr(device, key, value)
 
     def receive(self, topic, frame, *, local=False):
+        if topic in (METER, IO) and not local:
+            kind, reply = self.peripherals.reply(topic, frame)
+            self.serial += 1
+            meta = dict(seq=self.serial, device=kind, function=frame[1], slave=frame[0],
+                        action="read" if reply else "offline", applied=False)
+            if reply:
+                heapq.heappush(self.pending, (self.clock(), self.serial, 0, topic[:-4]+"up", reply, meta))
+            return meta
         # 独立联调主题携带 FS1 和 16 字节请求号。严禁把此通道转接到串口。
         tagged = topic.endswith("/ops/down") and not local
         header = b""
