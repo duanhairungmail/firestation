@@ -5,6 +5,9 @@ import PowerPanel from './PowerPanel.vue'
 import ContactPanel from './ContactPanel.vue'
 import type {Link, Meter, Peripheral} from './peripherals'
 import ProfilePanel from './ProfilePanel.vue'
+import MaintenancePanel from './MaintenancePanel.vue'
+import LogPanel from './LogPanel.vue'
+import type {Display} from './api'
 import InstallationPanel from './InstallationPanel.vue'
 import NetworkPanel from './NetworkPanel.vue'
 import ParameterPanel from './ParameterPanel.vue'
@@ -13,15 +16,16 @@ import type {ReferenceState} from './alarmConfig'
 
 const titles = {
   site:'站点信息', gateways:'网关管理', buses:'通信线路', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
-  parameters:'设备参数设置', config:'告警配置', io:'干接点管理', settings:'系统设置',
-  alarms:'告警记录', alarmStats:'设备告警统计', stats:'设备统计', power:'电源管理', audit:'日志查询',
+  parameters:'设备参数设置', config:'告警配置', io:'干接点管理', settings:'系统设置', audit:'日志查询', maintenance:'数据维护',
+  alarms:'告警记录', alarmStats:'设备告警统计', stats:'设备统计', power:'电源管理',
 }
 export type Section = keyof typeof titles
 const props = defineProps<{
   powerType:Meter, peripherals:Peripheral[], links:Link[],
   initial: Section, station: Station, references:ReferenceState, module: Module, device?: Latest, loop: number, error: string, state:(id:string)=>string
 }>()
-const emit = defineEmits<{refreshPeripherals:[], close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?]}>()
+const emit = defineEmits<{refreshPeripherals:[], close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?], display:[Display]}>()
+const maintenancePanel=ref<InstanceType<typeof MaintenancePanel>>()
 const profilePanel = ref<InstanceType<typeof ProfilePanel>>()
 const alarmPanel=ref<InstanceType<typeof AlarmConfigPanel>>()
 const parameterPanel = ref<InstanceType<typeof ParameterPanel>>()
@@ -39,6 +43,7 @@ function openParameters(deviceId?:string) {
   tab.value='parameters'
 }
 function canLeave() {
+  if (maintenancePanel.value?.canLeave()===false) return false
   if (alarmPanel.value?.canLeave()===false) return false
   if (parameterPanel.value?.canLeave()===false) return false
   return installationPanel.value?.canLeave() !== false && profilePanel.value?.canLeave() !== false && networkPanel.value?.canLeave() !== false
@@ -78,19 +83,18 @@ const pending = computed<Partial<Record<Section, Preview>>>(() => ({
       : ['基础信息','设置参数','告警参数','工厂参数'],
     actions: current.value ? ['读取','设置','回路设置','告警清除'] : ['读取','设置','消音','复位','自检']
   },
-  settings: { fields:['用户管理','采集任务周期'], actions:['新增用户','保存','暂停采集','数据备份','数据还原','软件升级'] },
   alarms: { columns:['发生时间','设备名称','位置','告警类型','告警内容','状态','确认人'], actions:['查询','确认','全部确认','导出 CSV'] },
   alarmStats: { columns:['设备名称','告警类型','发生次数','已确认','未确认'], actions:['查询','导出 CSV'] },
-  audit: { columns:['操作时间','账号','模块','操作','目标','结果'], actions:['查询','重置','导出 CSV'] },
 }))
 const preview = computed(() => pending.value[tab.value])
 </script>
 
 <template>
-<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab||tab==='parameters'||tab==='config'||tab==='io'||tab==='power'}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
+<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab||['parameters','config','io','power','settings','audit','maintenance'].includes(tab)}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
   <div class="bar">
     <h2 id="section-title">{{titles[tab]}}</h2>
     <span v-if="preview" class="pending">暂未开放</span>
+    <span v-else-if="tab==='settings'||tab==='maintenance'||tab==='audit'" class="blue">全站共用 · UTC+8</span>
     <span v-else-if="tab==='io'||tab==='power'" class="blue">模拟专线 · 只读采集</span>
     <span v-else-if="tab==='config'" class="blue">站端配置 · {{enabled?'模拟联调':'仅配置与预览'}}</span>
     <span v-else-if="tab==='parameters'" class="blue">模拟站 · 设备读写</span>
@@ -108,6 +112,9 @@ const preview = computed(() => pending.value[tab.value])
     <section class="management-content" :key="tab">
       <p v-if="error" role="alert">{{error}}　数据更新已暂停</p>
       <ProfilePanel v-if="tab==='site'" ref="profilePanel" :station="station" @profile="emit('profile',$event)"/>
+      <MaintenancePanel v-else-if="tab==='settings'||tab==='maintenance'" ref="maintenancePanel" :station="station"
+        :mode="tab" @display="emit('display',$event)" @navigate="select"/>
+      <LogPanel v-else-if="tab==='audit'" :station-id="station.stationId"/>
       <PowerPanel v-else-if="tab==='power'" :items="peripherals" :module="module" :initial="powerType"
         :now="station.serverTime" @refresh="emit('refreshPeripherals')" @back="close"/>
       <ContactPanel v-else-if="tab==='io'" :item="peripherals.find(p=>p.type==='io')" :module="module" :links="links"

@@ -37,6 +37,8 @@ node_modules/
 !/backend/tests/operations-ui.mjs
 !/backend/tests/power.py
 !/backend/tests/power-ui.mjs
+!/backend/tests/maintenance.py
+!/backend/tests/maintenance-ui.mjs
 !/backend/tests/check_launcher.py
 /backend/src/test/**/*
 !/backend/src/test/**/

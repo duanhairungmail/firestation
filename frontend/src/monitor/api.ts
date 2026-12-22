@@ -1,4 +1,7 @@
 export type Module = 'smoke' | 'current'
+export interface Display { refreshSeconds: number, smokeSize: number, currentSize: number, view: 'cards'|'list' }
+export const pageOptions = [2,4,6,8,16]
+export const refreshOptions = [1,2,5,10,30]
 export interface StationProfile {
   stationId: string
   revision: number
@@ -7,6 +10,7 @@ export interface StationProfile {
   updatedBy: string | null
 }
 export interface Station {
+  display?: Display
   stationId: string
   name: string
   profileRevision: number

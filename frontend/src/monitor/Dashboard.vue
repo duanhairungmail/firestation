@@ -3,6 +3,7 @@ import { computed, ref, onUnmounted, watch } from 'vue'
 import { devicePath, labels, message, request, RequestError, time, type Device, type Latest, type Module, type Page, type Point, type Station, type StationProfile } from './api'
 import {usePeripherals, names, status as peripheralStatus, coil, signalName, type Kind, type Meter} from './peripherals'
 import Brand from '../Brand.vue'
+import { pageOptions, refreshOptions, type Display } from './api'
 import Substation from '../Substation.vue'
 import LivePanel from './LivePanel.vue'
 import DeviceCard from './DeviceCard.vue'
@@ -78,7 +79,7 @@ const chosenLoop = ref(1)
 const trendMetric = ref('totalLeakage')
 const devices = ref<Latest[]>([])
 const detail = computed(() => selected.value ? devices.value[0] : undefined)
-const list = ref(false)
+const list = ref(props.initial.display?.view==='list')
 const section = ref<Section>()
 const {items:peripherals,links,io,error:peripheralError,update:refreshPeripherals}=usePeripherals(!!station.value.peripheralsEnabled,module)
 const powerType=ref<Meter>('ac')
@@ -88,12 +89,20 @@ function managePeripheral(type:Kind) {
   section.value=type==='io'?'io':'power'
 }
 const focusId = ref('')
-const pageSizes = ref({smoke:8,current:6})
+const pageSizes = ref({smoke:props.initial.display?.smokeSize??8,current:props.initial.display?.currentSize??6})
 const pageSize = computed({get:()=>pageSizes.value[module.value],set:n=>pageSizes.value[module.value]=n})
 const status = ref('')
 const current = computed(() => module.value === 'current')
 const records = ref<{block: string, point: Point} | 'frames'>()
-const interval = ref(2)
+const interval = ref(props.initial.display?.refreshSeconds??2)
+// 首页临时选择由本窗口保留。登录或主动保存本站默认值时才应用整套设置。
+function applyDisplay(display:Display) {
+  interval.value=display.refreshSeconds
+  list.value=display.view==='list'
+  pageSizes.value={smoke:display.smokeSize,current:display.currentSize}
+  cursors.value=['']
+  reload()
+}
 const busy = ref(false)
 const error = ref('')
 let poll: number
@@ -405,7 +414,7 @@ refresh()
         </div>
         <button class="link" @click="floor?.open()"><ico n="pin"/>平面图</button>
         <span class="fill"></span>
-        <select aria-label="每页台数" v-model.number="pageSize" @change="search"><option v-for="n in [2,4,6,8,16]" :key="n" :value="n">{{n}}台/页</option></select>
+        <select aria-label="每页台数" v-model.number="pageSize" @change="search"><option v-for="n in pageOptions" :key="n" :value="n">{{n}}台/页</option></select>
         <select v-model="status" aria-label="本页时效"><option value="">本页全部状态</option><option v-for="[key,name] in filters" :key="key" :value="key">{{name}}</option></select>
         <form class="row" @submit.prevent="search">
           <label class="search"><ico n="search"/><input type="search" v-model="filter" aria-label="设备筛选" maxlength="64" placeholder="名称或编号"></label>
@@ -595,7 +604,7 @@ refresh()
     <button v-if="station.peripheralsEnabled" class="link" @click="managePeripheral(powerType)">电源管理</button>
     <span>站点快照 {{time(station.serverTime).slice(0,19)}} (UTC+8)</span>
     <div class="row" v-if="!records">
-      <select aria-label="刷新间隔" v-model.number="interval"><option v-for="n in [1,2,5,10,30]" :key="n" :value="n">{{n}} 秒</option></select>
+      <select aria-label="刷新间隔" v-model.number="interval"><option v-for="n in refreshOptions" :key="n" :value="n">{{n}} 秒</option></select>
       <button id="refresh" class="link" :disabled="busy" @click="refresh"><ico n="refresh"/>{{error?'重试':'刷新'}}</button>
     </div>
   </footer>
@@ -604,7 +613,7 @@ refresh()
   @detail="openDevice" @locations="section='locations'"/>
 <Management v-if="section" :power-type="powerType" :peripherals="peripherals" :links="links" @refresh-peripherals="refreshPeripherals" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
   :error="error" @profile="applyProfile" @close="section=undefined" @ledger="home(true)" @alarms="alarms($event)"
-  @network="homeAfterChange" @detail="managedDetail"/>
+  @network="homeAfterChange" @detail="managedDetail" @display="applyDisplay"/>
 <AlarmCenter v-if="center" :initial="center.view" :device="center.device" :alarm-id="center.alarmId" :station="station" :revision="snapshot?.active" :warning="warning"
   @close="center=undefined" @changed="ops.refresh" @device="locate"/>
 <DeviceControls v-if="controls" :device="controls" :state="state(controls.deviceId)" @changed="ops.refresh" @close="controls=undefined"/>

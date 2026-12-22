@@ -42,7 +42,8 @@ def _runtime_grants(secrets_by_mode):
     runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event',
                       'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile',
                       'alarm_reference', 'alarm_rule', 'alarm_template', 'alarm_snapshot',
-                      'peripheral_state', 'peripheral_sample', 'meter_alarm', 'io_link', 'peripheral_issue')
+                      'peripheral_state', 'peripheral_sample', 'meter_alarm', 'io_link', 'peripheral_issue',
+                      'station_settings', 'station_log')
     grants = []
     for mode, secret in secrets_by_mode.items():
         user = f"'station_{mode}'@'localhost'"
@@ -140,7 +141,7 @@ def mysql(*, allow_restart=False):
                 ddl = '\n'.join((ROOT / f).read_text(encoding='utf-8') for f in
                                 ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql',
                                  'db/05-station-profile.sql', 'db/06-network.sql', 'db/07-loop-profile.sql',
-                                 'db/08-alarm-config.sql', 'db/09-peripherals.sql'))
+                                 'db/08-alarm-config.sql', 'db/09-peripherals.sql', 'db/10-maintenance.sql'))
                 for mode in ('sc', 's', 'c'):
                     db = 'firestation_sim_' + mode
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)

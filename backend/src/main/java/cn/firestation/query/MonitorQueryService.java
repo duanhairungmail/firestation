@@ -9,6 +9,7 @@ import cn.firestation.station.ReadPlan;
 import cn.firestation.station.ReadPlan.Block;
 import cn.firestation.station.StationCatalog;
 import cn.firestation.storage.Sample;
+import cn.firestation.storage.MaintenanceStore.Display;
 import cn.firestation.storage.SampleStore;
 import cn.firestation.storage.SampleWriter;
 import cn.firestation.storage.SampleWriter.Batch;
@@ -51,7 +52,8 @@ public final class MonitorQueryService {
     public record StationView(String requestTraceId, long serverTime, String stationId, String name, long profileRevision, long networkRevision,
                               String mode, String timeZone, boolean simulation, boolean operationsEnabled, boolean alarmConfigEnabled, boolean peripheralsEnabled, String runId,
                               List<String> modules, String brokerState, String storageState,
-                              Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines) {}
+                              Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines,
+                              Display display) {}
     public record Page<T>(String requestTraceId, long serverTime, List<T> items, String nextCursor) {}
     public record DeviceView(String deviceId, String name, String module, String busId, int slaveAddr,
                              List<BlockView> blocks) {}
@@ -69,7 +71,7 @@ public final class MonitorQueryService {
         return status.connected() ? "SUBSCRIBED" : "OFFLINE";
     }
 
-    public StationView station(String trace, String name, long profileRevision, long networkRevision) {
+    public StationView station(String trace, String name, long profileRevision, long networkRevision, Display display) {
         var config = catalog.config();
         var status = coordinator.status();
         var plans = catalog.plans().stream().map(p -> new BlockStatus(p.busId(), p.device().id(),
@@ -78,7 +80,7 @@ public final class MonitorQueryService {
         // 站名来自已提交的档案快照。断库时仍能立即提供采集状态和暂停线路。
         return new StationView(trace, System.currentTimeMillis(), config.id(), name, profileRevision, networkRevision, config.mode(),
                 "Asia/Shanghai", config.simulation(), operationsEnabled, writer instanceof SampleStore db && db.hasAlarmConfig(), coordinator.peripheralsEnabled(), coordinator.runId(), catalog.modules(), broker(status),
-                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines());
+                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines(),display);
     }
 
     private List<ReadPlan> devicePlans(String id) {

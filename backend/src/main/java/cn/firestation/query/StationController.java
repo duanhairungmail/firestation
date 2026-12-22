@@ -2,6 +2,7 @@ package cn.firestation.query;
 
 import cn.firestation.storage.Sample;
 import cn.firestation.storage.NetworkStore;
+import cn.firestation.storage.MaintenanceStore;
 import cn.firestation.storage.StationProfileStore;
 import cn.firestation.storage.StationProfileStore.Fields;
 import cn.firestation.storage.StationProfileStore.Profile;
@@ -30,15 +31,17 @@ import java.util.Set;
 public final class StationController {
     private final StationRuntime runtime;
     private final NetworkStore network;
+    private final MaintenanceStore maintenance;
     private final StationProfileStore profiles;
     private final byte[] password;
     private final LoginThrottle throttle = new LoginThrottle(System::nanoTime);
     private final long lifetime;
 
-    public StationController(StationRuntime runtime, StationProfileStore profiles, NetworkStore network,
+    public StationController(StationRuntime runtime, StationProfileStore profiles, NetworkStore network, MaintenanceStore maintenance,
                              @Value("${admin.session-lifetime:20m}") Duration duration) {
         this.runtime = runtime;
         this.network = network;
+        this.maintenance = maintenance;
         this.profiles = profiles;
         lifetime = duration.toNanos();
         if (lifetime < 1_000_000) throw new IllegalArgumentException("管理员会话时限必须为正");
@@ -78,7 +81,7 @@ public final class StationController {
     public MonitorQueryService.StationView station(HttpServletRequest request) {
         String trace = authorize(request);
         Profile profile = profiles.current();
-        return runtime.query().station(trace, profile.fields().name(), profile.revision(), runtime.revision());
+        return runtime.query().station(trace, profile.fields().name(), profile.revision(), runtime.revision(), maintenance.current().display());
     }
 
     @GetMapping("/station/profile")
@@ -286,6 +289,7 @@ public final class StationController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         // 空值、重复值和拼错的键都不能悄悄变成默认条件，特别是回路和时间边界。
+        request.setAttribute("stationAdmin",true);
         var allowed = Set.of(names);
         request.getParameterMap().forEach((key, values) -> {
             if (!allowed.contains(key) || values.length != 1 || values[0].isBlank()) throw badRequest();

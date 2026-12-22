@@ -162,6 +162,31 @@ $body = @{requestId=[guid]::NewGuid().ToString();action='TEST_STOP'} | ConvertTo
 (Invoke-RestMethod "$base/devices/S-A/controls" -Method Post -ContentType application/json -Body $body -WebSession $station).data
 ```
 
+## 站端运维
+
+临时站由 `simulator/lab.py` 初始化。升级已有常驻模拟库时，请先核对目标站和已有 02～09 表，保存原库副本。在本站库运行一次 [10-maintenance.sql](db/10-maintenance.sql)，给运行账号追加两张表的查询和插入权限。以下为双模块 MySQL 模拟库示例，单模块请换成本库及对应账号。
+
+```sql
+GRANT SELECT, INSERT ON firestation_sim_sc.station_settings TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT ON firestation_sim_sc.station_log TO 'station_sc'@'localhost';
+```
+
+重启站端后核对「系统设置」及「日志查询 → 运行 → 站端启动」。未安装增量表时监测页仍用默认展示参数，运维页会报告存储异常。新版不会自动升级旧库、删除历史或执行备份还原。
+
+所有接口均需本站管理员会话，路径前缀为 `/api/v1`。首页和保留策略共享版本，每次提交追加一行，并在同一事务记录操作。另一窗口先保存时返回 409，须重读后核对。
+
+| 方法与路径 | 字段与行为 |
+| --- | --- |
+| GET /settings 或 /retention | 返回 stationId、version、display、policy、updatedAt、periodMs、expiryMs。后两项来自启动参数，单位毫秒 |
+| PUT /settings | stationId、version、refreshSeconds（1、2、5、10、30）、smokeSize、currentSize（2、4、6、8、16）、view（cards 或 list） |
+| POST /retention/preview | stationId、version、measurements、alarms、logs。三个值均为 1～1200 的整数月。返回基准日、分项统计和 proof |
+| PUT /retention | 原预览字段和 proof。只接受同一会话、同一天和相同版本及月数，写入后客户端重读核对 |
+| GET /logs | 可选 type（运行或操作）、keyword（最多 80 字符）、from、to、cursor、limit（1～100）。时间为 UTC 毫秒，含起点不含终点。按时间及来源编号倒序，下一页沿用原筛选和 nextCursor |
+
+以站端 UTC+8 当天零时回推整月，月末超出目标月时取该月最后一天。影响区间包含较早边界，排除较晚边界。测量按探测器与外设接收批次计数，告警按探测器和电表首次发生时间计数，日志包括站端记录和两类采集异常。预览反映查询时的数据量，延长策略不能补回缺失记录。
+
+操作日志从安装后开始记录。成功的普通轮询不入站库，设备异常沿用采集事件汇总。除系统设置和保留策略外，既有接口在响应结束时另记日志，写入故障时在本地日志中按 requestTraceId 核对，不自动补录。HTTP 成功不能证明设备写入成功。
+
 ## 协议和数据边界
 
 - 专用模拟主题为 `firetopic/{模拟网关}/ops/down` 和 `.../ops/up`，使用 QoS 0、非保留消息。载荷由 ASCII 标记 FS1、16 字节随机关联号和 RTU 帧组成。模式不匹配时用 PROFILE 标记代替 RTU。与原始测量主题隔离，不能把此通道透传到串口。
