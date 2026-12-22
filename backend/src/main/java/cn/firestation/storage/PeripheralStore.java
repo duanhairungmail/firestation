@@ -225,6 +225,20 @@ public final class PeripheralStore implements PollWriter {
         });
     }
 
+    /** V1.1 只指定电表类型，一次确认该表已有的未确认历史，不复位硬件或改变低压状态。 */
+    public void confirmHistory(String kind) {
+        transaction(c -> {
+            // 和引用关系变更、低压事件建档共用行锁。进入事务后再次确认本站绑定。
+            if (!"bound".equals(state(c,kind,true).smoke())) throw new ResponseStatusException(FORBIDDEN);
+            try (var p = c.prepareStatement("UPDATE meter_alarm SET confirmed_at=?,confirmed_by='partner' WHERE kind=? AND confirmed_at IS NULL")) {
+                p.setLong(1,System.currentTimeMillis());
+                p.setString(2,kind);
+                p.executeUpdate();
+            }
+            return null;
+        });
+    }
+
     public Alarm confirm(String kind, String id) {
         return transaction(c -> {
             String sql = "SELECT a.*,s.payload FROM meter_alarm a JOIN peripheral_sample s ON s.sample_id=a.alarm_id WHERE a.kind=? AND a.alarm_id=?";

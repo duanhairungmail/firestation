@@ -165,6 +165,32 @@ public final class SimulationOperations {
         });
     }
 
+    /** 整组第三方读参在同一条模拟线路上串行完成。任何一组失败均不返回部分结果。 */
+    public List<ParameterPlan.Snapshot> smokeParameters(String id, long revision) {
+        var target = require(id);
+        if (!"smoke".equals(target.device().module())) throw new ResponseStatusException(BAD_REQUEST);
+        return onBus(target, () -> {
+            requireValid(id);
+            var snapshots = List.of("SWITCH","CLOCK","DAY","NIGHT","SCHEDULE","COMM","OPTIONS").stream()
+                    .map(group -> ParameterPlan.of(target.device(),group).read(channel,target,revision)).toList();
+            lastParameters.put(id,snapshots);
+            return snapshots;
+        });
+    }
+
+    // 查询即时值只能使用最近一次完整读参。重建采集计划或尝试写入时旧快照失效。
+    private final Map<String,List<ParameterPlan.Snapshot>> lastParameters = new ConcurrentHashMap<>();
+
+    public List<ParameterPlan.Snapshot> lastParameters(String id) {
+        return lastParameters.getOrDefault(id,List.of());
+    }
+
+    public int[] smokeStatus(String id) {
+        var observation = observation(id);
+        if (!"VALID".equals(observation.state())) return null;
+        return FrameValidator.words(HexFormat.of().parseHex(observation.lastValidFrame()),4);
+    }
+
     public record SettingResult(Control receipt, ParameterPlan.Snapshot readback) {}
 
     public SettingResult configure(String id, String group, long revision, String request,
@@ -186,6 +212,7 @@ public final class SimulationOperations {
             if (!plan.read(channel, target, revision).words().equals(expected))
                 throw new ResponseStatusException(CONFLICT, "设备参数已变化，请重新读取后核对");
             store.begin(request, id, action, hex);
+            lastParameters.remove(id);
             var reply = channel.exchange(target, write.frame());
             String outcome = reply.outcome();
             ParameterPlan.Snapshot actual = null;
@@ -219,6 +246,7 @@ public final class SimulationOperations {
             }
             requireValid(id);
             store.begin(request, id, action, HexFormat.of().formatHex(frame));
+            lastParameters.remove(id);
             var reply = channel.exchange(target, frame);
             return store.finish(request, reply.outcome(),
                     reply.frame() == null ? null : HexFormat.of().formatHex(reply.frame()));

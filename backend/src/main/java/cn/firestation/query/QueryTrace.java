@@ -28,7 +28,9 @@ public final class QueryTrace extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(QueryTrace.class);
 
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith(request.getContextPath() + "/api/v1/");
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return !(path.startsWith("/api/") || path.startsWith("/index/") || path.startsWith("/current/")
+                || path.startsWith("/device/") || path.equals("/sys/login"));
     }
 
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -76,6 +78,9 @@ public final class QueryTrace extends OncePerRequestFilter {
         };
         String action = reading ? "查询异常" : switch (method) {
             case "login" -> "登录";
+            case "partnerRead" -> "第三方读取设备参数";
+            case "partnerWrite" -> "第三方设备写入请求";
+            case "meterConfirm" -> "第三方确认低压告警";
             case "logout" -> "退出登录";
             case "saveDisplay" -> "保存系统设置";
             case "saveRetention" -> "保存保留策略";
@@ -104,6 +109,8 @@ public final class QueryTrace extends OncePerRequestFilter {
             }
         }
         boolean admin = Boolean.TRUE.equals(request.getAttribute("stationAdmin")) || method.equals("login") && success;
-        maintenance.record(trace,reading ? "运行" : "操作",admin ? "admin" : "未认证",action,target,status);
+        String actor = Boolean.TRUE.equals(request.getAttribute("partnerAuthenticated")) ? "第三方" :
+                admin ? "admin" : "未认证";
+        maintenance.record(trace,reading ? "运行" : "操作",actor,action,target,status);
     }
 }

@@ -207,6 +207,29 @@ public final class OperationStore {
                 this::alarm, args.toArray()));
     }
 
+    /** 先按模块和协议支持的告警类型筛选，再统计和分页，避免另一模块挤占页内条数。 */
+    public record PartnerAlarm(Alarm event, String openingFrame) {}
+    public record PartnerPage(long total, List<PartnerAlarm> items) {}
+    public PartnerPage partnerAlarms(String module, Filter filter, int limit, long offset) {
+        var args = new ArrayList<>();
+        String clause = where(filter,args) + " AND a.module=? AND " +
+                ("smoke".equals(module) ? "a.alarm_type IN ('SMOKE_LEVEL_1','SMOKE_LEVEL_2','SMOKE_LEVEL_3','SMOKE_LEVEL_4','SMOKE_LEVEL_5')"
+                        : "(a.alarm_type='CURRENT_LIMIT' OR a.alarm_type LIKE 'FAULT%')");
+        args.add(module);
+        return tx(c -> {
+            long total = query(c,"SELECT COUNT(*) FROM sim_alarm a"+clause,r -> r.getLong(1),args.toArray()).getFirst();
+            args.add(limit);
+            args.add(offset);
+            // 事件存续期间 last_frame 会更新，发生值必须读取首次 OPEN 留存的原帧。
+            String statement = "SELECT ev.*,l.evidence AS opening_frame FROM (" + eventSelect + clause +
+                    " ORDER BY a.first_at DESC,a.alarm_id DESC LIMIT ? OFFSET ?) ev" +
+                    " LEFT JOIN sim_alarm_log l ON l.alarm_id=ev.alarm_id AND l.change_kind='OPEN'" +
+                    " ORDER BY ev.first_at DESC,ev.alarm_id DESC";
+            return new PartnerPage(total,query(c,statement,
+                    r -> new PartnerAlarm(alarm(r),r.getString("opening_frame")),args.toArray()));
+        });
+    }
+
     public List<Stats> stats(Filter filter) {
         var args = new ArrayList<>();
         String clause = where(filter, args);
