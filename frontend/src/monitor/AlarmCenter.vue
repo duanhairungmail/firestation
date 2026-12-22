@@ -6,7 +6,7 @@ import { downloadCsv } from './csv'
 
 const views = {active:'活动告警',unconfirmed:'未确认',history:'全部历史',stats:'告警统计'}
 export type View = keyof typeof views
-const props = defineProps<{station:Station, initial:View, device:string, revision?:Alarm[], warning:string}>()
+const props = defineProps<{station:Station, initial:View, device:string, alarmId?:string, revision?:Alarm[], warning:string}>()
 const emit = defineEmits<{close:[], changed:[], device:[alarm:Alarm]}>()
 const dialog = ref<HTMLDialogElement>()
 const view = ref<View>(props.initial)
@@ -40,7 +40,7 @@ watch([device,loop,start,end],clear,{flush:'sync'})
 onUnmounted(clear)
 onMounted(()=>{
   dialog.value?.showModal()
-  load()
+  load(0,props.alarmId)
 })
 
 // 按首次发生时间查询。采用站端时区，空边界表示不限制。

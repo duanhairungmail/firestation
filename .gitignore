@@ -13,7 +13,6 @@ node_modules/
 .vite-temp/
 *.tsbuildinfo
 /frontend/dist/
-/frontend/dist-demo/
 /frontend/dist-ssr/
 
 # Electron 桌面打包输出和本地缓存
@@ -36,6 +35,7 @@ node_modules/
 !/backend/tests/connected.mjs
 !/backend/tests/integration.mjs
 !/backend/tests/operations-ui.mjs
+!/backend/tests/check_launcher.py
 /backend/src/test/**/*
 !/backend/src/test/**/
 !/backend/src/test/**/*AuditTest.java

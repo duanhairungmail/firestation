@@ -3,6 +3,7 @@ import '../dashboard.css'
 import '../full.css'
 import {register} from '../visuals'
 import './monitor.css'
+import './smoke.css'
 import Monitor from './Monitor.vue'
 
 const app=createApp(Monitor)

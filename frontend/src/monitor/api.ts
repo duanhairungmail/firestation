@@ -63,6 +63,7 @@ export interface Device {
   slaveAddr: number
 }
 export interface Latest extends Device {
+  expiryMs?: number
   location: string
   siteAddress: string
   loops: import('./network').Circuit[]

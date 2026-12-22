@@ -309,6 +309,8 @@ async function check() {
   }
   assert.equal(await page.locator('.FRESH').count(),0)
   // 核对新版入口与真实采集点，浏览器时区故意与站端不同。
+  await page.getByText('设备离线，暂无实时曲线').waitFor()
+  await click('查看上次趋势')
   await page.waitForSelector('.live circle')
   await click('告警中心')
   const dialog = page.locator('dialog.management')

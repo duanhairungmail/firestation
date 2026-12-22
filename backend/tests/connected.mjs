@@ -67,6 +67,14 @@ async function configure() {
   await page.locator('[data-id="S-B"] .values b').filter({hasText:/^777$/}).waitFor()
   assert.equal(await page.locator('[data-id="S-A"] .values b').first().innerText(),'0')
   await capture('smoke')
+  await page.locator('[data-id="S-B"]').click()
+  await page.locator('.live .charttitle b').filter({hasText:'东楼探测器'}).waitFor()
+  await page.locator('.live circle').first().waitFor()
+  assert.match(await page.innerText('.live .chartfoot'),/777/)
+  await page.locator('.stat').filter({hasText:'本页有效'}).click()
+  assert.equal(await page.inputValue('[aria-label=本页时效]'),'valid')
+  await page.locator('.stat').filter({hasText:'本页设备'}).click()
+  assert.equal(await page.inputValue('[aria-label=本页时效]'),'')
   await page.click('[data-module=current]')
   await page.click('#device-nav')
   await add('设备','C-B','东楼电流表',{bus:'L2',slave:'2',location:'东楼总柜'})
@@ -166,9 +174,10 @@ async function paging() {
     await delay(350)
   }
   await page.click('[data-module=smoke]')
-  for(const n of [2,4,8,16]) {
+  for(const n of [2,4,6,8,16]) {
     await page.selectOption('[aria-label=每页台数]',String(n))
     await page.waitForFunction(count=>document.querySelectorAll('.deck article').length===count,n)
+    await capture('smoke-size-'+n)
   }
   await page.locator('.pager').getByText('下一页').click()
   await page.waitForSelector('[data-id="S-X17"]')

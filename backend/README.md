@@ -38,6 +38,8 @@ python -B -X utf8 tests/audit.py
 
 本机可离线复用的缓存放在 target/m2。清理 target 会删除此缓存。有网络时也可在常规 Maven 环境直接执行 `mvn verify`。
 
+Windows 上旧站可能仍占用默认包。若已在 target 放置通过验证的 `firestation-0.1.0.next.jar`，启动脚本会在它比默认包更新时使用它。之后重新构建默认包就会恢复使用默认包。已运行的站点保持原版本。
+
 审计专项 `tests/audit.py` 还使用 Node、Chrome 和 frontend 已安装的 playwright-core。它在回环测试库注入慢事件、持续写入失败和损坏明细，并用 8 秒临时会话检查页面到期清屏。测试夹具保留建库、故障注入与关闭实例权限，JAR 只拿到对应站点的运行账号。每次初始化都核对授权清单。
 
 ## 三个独立模拟站
@@ -140,7 +142,7 @@ GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.de
 
 使用 `python -B -X utf8 tests/network.py` 检查跨线路同址采集、六路一致性、资料回滚、位置清除、历史与重启。浏览器及 Electron 回归使用 `python -B -X utf8 tests/integration.py`。使用 `python -B -X utf8 tests/connected.py` 单独复现独立 EMQX 在线配置、分页和导出对账，先把 PYTHONPATH 设为 target/py03。
 
-需要保留已运行的默认站时，可用 Maven 参数 `-Psimulation-check` 构建 target/firestation-check.jar，并在单项测试进程中设置 `FIRE_SIM_CHECK=1`。历史原型回归使用 `-Psimulation-check,legacy-audit`。测试完毕清除该变量。正式入口组合测试 tests/simulation.py 始终检查默认 JAR。
+需要保留已运行的默认站时，可用 Maven 参数 `-Psimulation-check` 构建 target/firestation-check.jar，并在单项测试进程中设置 `FIRE_SIM_CHECK=1`。历史原型回归使用 `-Psimulation-check,legacy-audit`。测试完毕清除该变量。正式入口组合测试 tests/simulation.py 按启动脚本的选包规则检查 JAR，并在报告中记录文件名和校验值。
 
 ### 阶段 08 统一监测页面
 

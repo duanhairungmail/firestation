@@ -13,21 +13,18 @@ function redirectBookmark(server: ViteDevServer | PreviewServer) {
   })
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [vue(), mode !== 'demo' && {
+export default defineConfig({
+  plugins: [vue(), {
     name: 'station-bookmark',
     configureServer: redirectBookmark,
     configurePreviewServer: redirectBookmark,
   }],
   server: { proxy },
   preview: { proxy },
-  publicDir: mode === 'demo' ? 'public' : false,
+  publicDir: false,
   base: './',
   build: {
-    // 模拟账号和本地采样代码只进入独立演示产物，避免随站端发布。
-    outDir: mode === 'demo' ? 'dist-demo' : 'dist',
     rollupOptions: {
-      input: mode === 'demo' ? 'demo.html' : 'index.html',
       output: {
         manualChunks(id) {
           if (id.includes('/echarts/')) return 'charts'
@@ -36,4 +33,4 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-}))
+})

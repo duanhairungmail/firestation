@@ -2,18 +2,19 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
-import os
 import subprocess
 import sys
 import threading
 import time
-import webbrowser
+import tempfile
+from pathlib import Path
 from uuid import uuid4
 
 from broker import broker
 from devices import DeviceRunner
 from gateway import Gateway, TraceRecorder
 from lab import ADMIN, ROOT, TARGET, app, mysql, wait_for
+from launcher import open_clients, operations_port, operations_slot
 
 
 def station(db, port):
@@ -159,23 +160,17 @@ def check(db, port, runner):
 
 
 def open_client(port):
-    # 使用当前临时站的端口。口令只在终端显示，不拼到地址或启动参数。
-    if '--desktop' in sys.argv:
-        frontend = ROOT.parent / 'frontend'
-        subprocess.Popen([frontend / 'node_modules/electron/dist/electron.exe', frontend],
-                         cwd=frontend, env=dict(os.environ, FIRE_HTTP_PORT=str(port)))
-    else:
-        webbrowser.open(f'http://127.0.0.1:{port}/')
+    open_clients(port, browser='--desktop' not in sys.argv, desktop='--browser' not in sys.argv)
 
 
-def check_ui(api, runner):
+def check_ui(api, runner, desktop_port):
     # 测试进程通过匿名管道改变内存设备。站端没有供网页注入异常的接口。
     with subprocess.Popen(['node', ROOT / 'tests/operations-ui.mjs'], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True, encoding='utf-8') as process:
         watchdog = threading.Timer(180, process.kill)
         watchdog.start()
         try:
-            print(json.dumps(dict(port=api.port, password=ADMIN)), file=process.stdin, flush=True)
+            print(json.dumps(dict(port=api.port, desktopPort=desktop_port, password=ADMIN)), file=process.stdin, flush=True)
             for line in process.stdout:
                 if not line.startswith('INJECT '):
                     print(line, end='', flush=True)
@@ -195,7 +190,7 @@ def check_ui(api, runner):
                 process.kill()
 
 
-def main():
+def main(publish=None):
     runner = DeviceRunner()
     trace = TraceRecorder(TARGET / f"operations-{time.time_ns()}.jsonl")
     print(trace.path, flush=True)
@@ -209,15 +204,37 @@ def main():
                 print("关闭模拟器面板将停止站端并释放临时库。", flush=True)
                 root = tk.Tk()
                 Panel(root, runner, gw)
+                publish(api.port)
                 root.after(100, lambda: open_client(api.port))
                 root.mainloop()
         elif "--test-ui" in sys.argv:
             with pumping(gw), station(db, port) as api:
-                check_ui(api, runner)
+                # 测试在独立目录发布端口，不能覆盖用户正在使用的面板。
+                with tempfile.TemporaryDirectory(dir=TARGET) as folder:
+                    path = Path(folder)
+                    with operations_slot(path) as register:
+                        register(api.port)
+                        result = subprocess.check_output(
+                            [sys.executable, '-B', '-X', 'utf8', 'tests/check_launcher.py', folder],
+                            cwd=ROOT, text=True, timeout=15)
+                        assert int(result) == api.port
+                    assert operations_port(path) is None
+                    check_ui(api, runner, int(result))
         else:
             with pumping(gw):
                 check(db, port, runner)
 
 
 if __name__ == "__main__":
-    main()
+    if '--serve' in sys.argv:
+        with operations_slot() as publish:
+            if publish:
+                main(publish)
+            else:
+                port = operations_port()
+                if not port:
+                    raise SystemExit('原联调面板已关闭，请重新启动联调。')
+                print(f'复用联调站 http://127.0.0.1:{port}/ ，请使用原联调窗口的口令。', flush=True)
+                open_client(port)
+    else:
+        main()

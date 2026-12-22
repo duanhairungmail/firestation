@@ -1,0 +1,106 @@
+/* 卡片区沿用深蓝主题，紧凑布局也要保留两个区块各自的时效。 */
+.online .stat[aria-pressed=true],.online button.stat:hover{background:#398ace14}
+.online .stat[aria-pressed=true]{box-shadow:inset 0 -2px #59beff}
+.online .stat{padding-block:.4em}
+.online .matrix{grid-template-columns:minmax(0,1fr)}
+/* 按每页容量保留空出的行列，筛选、最后一页和不同设备数均不拉伸卡片。 */
+.online .deck.smoke-grid{
+  --cols:4;--rows:2;--card-min:190px;
+  grid-template-columns:repeat(var(--cols),minmax(0,1fr));
+  grid-template-rows:repeat(var(--rows),minmax(var(--card-min),1fr));
+  max-height:calc(100vh - var(--head) - var(--sum) - 155px);
+  gap:clamp(8px,.8vw,16px);padding:1px
+}
+.online.interactive .smoke-grid{--card-min:224px;max-height:calc(100vh - var(--head) - var(--sum) - 210px)}
+.online .smoke-grid.count-2{--cols:2;--rows:1;--card-min:300px}
+.online .smoke-grid.count-4{--cols:2}
+.online .smoke-grid.count-6{--cols:3}
+.online .smoke-grid.count-16{--rows:4;--card-min:112px;gap:6px}
+.online.interactive .smoke-grid.count-16{--card-min:152px}
+.online .smoke-grid .smoke-card{
+  justify-content:space-between;gap:.3em;padding:clamp(9px,.84vw,17px);
+  color:var(--tone);container-type:inline-size
+}
+.online .smoke-card .row strong{font-size:1.08em}
+/* 告警摘要换行时仍要完整显示设备编号和位置。 */
+.online .smoke-card .code{flex-shrink:0}
+.online.interactive .smoke-card{gap:2px;padding-block:.55em}
+.online.interactive .smoke-card .readout{margin:0}
+.online .smoke-card .readout{margin:.25em 0;gap:.5em}
+.online .smoke-card .values{display:block;margin:0;min-width:0}
+.online .smoke-card .values>div{background:none;padding:0;white-space:nowrap}
+.online .smoke-card .values small{display:inline;margin:0}
+.online .smoke-card .values b{font-size:clamp(1.8em,14cqw,2.5em);line-height:1.15}
+.online .smoke-card .spark{min-width:0;height:clamp(2em,15cqw,5em)}
+.online .smoke-card:is(.gold,.red) .spark{color:var(--tone)}
+.online .smoke-card .signal-line{gap:2px 6px;font-size:.88em;line-height:1.35}
+.online .smoke-card .signal-line button{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.online .smoke-card .foot{padding-top:.35em;margin-top:.2em;gap:4px}
+.online .smoke-card .stamps{display:flex;flex-wrap:wrap;gap:0 1em}
+.online .smoke-card .stamps small{white-space:nowrap;font-size:max(.78em,11px)}
+.online .smoke-card .env{flex-wrap:wrap;gap:2px 6px}
+.online .smoke-card .env span{gap:.2em}
+.online .count-2 .smoke-card{font-size:1.18em;padding:clamp(16px,1.7vw,32px)}
+.online .count-2 .smoke-card .env{font-size:1em;gap:.4em}
+.online .count-2 .smoke-card .values b{font-size:3em}
+.online .count-2 .smoke-card .spark{width:45%;height:5.5em}
+.online .count-16 .smoke-card{padding:6px 10px;gap:1px;font-size:.92em}
+.online .count-16 .smoke-card :is(.env,.code,.values>small){display:none}
+.online .count-16 .smoke-card .readout{margin:0}
+.online .count-16 .smoke-card .values b{font-size:1.55em}
+.online .count-16 .smoke-card .spark{height:1.9em}
+.online .count-16 .smoke-card .foot{margin:0;padding-top:2px}
+.online .plot .sample-tip{pointer-events:none}
+.online .plot text{fill:#8ea8c5;font-size:11.5px}
+.online .offline-trend{align-content:center;gap:.6em;color:var(--muted);cursor:default}
+.online .refrow{font-size:.98em}
+.online .reference-form{padding:24px;font-size:16px}
+.online .reference-form label{display:grid;grid-template-columns:5em 1fr;align-items:center;margin:.65em}
+.online .reference-form input{padding:.35em .6em;border:1px solid #385671;border-radius:4px;background:#0c1c31}
+.online .floor-preview{padding:1.2em;width:min(1080px,94vw)}
+.online .floor-preview input{width:20em;max-width:100%}
+.floor-body{display:grid;grid-template-columns:minmax(0,1fr) 245px;gap:12px}
+.floor-canvas{display:grid;place-items:center;min-height:16em;background:#09192b;overflow:auto}
+.floor-image{position:relative;max-width:100%}
+.floor-image img{display:block;max-width:100%;max-height:52vh;cursor:crosshair}
+.online .floor-image button{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;border:1px solid;border-radius:4px;background:#122740}
+.floor-list{max-height:54vh;overflow:auto}
+.floor-list>div{padding:8px;border-bottom:1px solid #284362}
+.online .floor-list button:first-child{display:grid;justify-items:start;justify-content:start;text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;gap:3px}
+.online .floor-list .link{margin:5px 10px 0 0}
+.floor-preview .picked{box-shadow:inset 0 0 0 2px #50bbff;background:#173653}
+@container (max-width:190px){
+  .online .smoke-card .env svg{display:none}
+  .online .smoke-card .env{font-size:11px}
+  .online .smoke-card .values small{font-size:11px}
+  .online .smoke-card .device-heading svg{display:none}
+}
+@media(max-height:810px){
+  .online .smoke-grid .smoke-card{gap:2px}
+  .online .smoke-card .readout{margin:0}
+  .online .pager{gap:.5em}
+}
+@media(max-width:1370px){
+  .online .tools{gap:.4em}
+  .online .tools .search{width:9em}
+  .online .tools .seg button{padding-inline:.65em}
+  .online .pager button{padding-inline:.55em}
+}
+@media(max-width:1199px) and (min-width:931px){
+  .online .smoke-grid.count-8{--cols:2;--rows:4}
+  .online .smoke-grid.count-16{--cols:2;--rows:8}
+}
+@media(max-width:980px){
+  .online .deck.smoke-grid{--cols:2;grid-template-rows:none;grid-auto-rows:minmax(var(--card-min),auto);max-height:none}
+  .online header{flex-wrap:wrap;height:auto}
+  .online .floor-body{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+  .online .deck.smoke-grid{--cols:1}
+  .online .count-2 .smoke-card .env{font-size:.85em}
+  .online .summary .stat small{font-size:11px}
+  .online .summary .stat b{font-size:1.3em}
+  .online .summary .site{flex-wrap:wrap}
+  .online .tools form{max-width:100%}
+  .online .refrow{flex-wrap:wrap}
+}

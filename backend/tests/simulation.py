@@ -19,8 +19,12 @@ CASES = {
 
 
 def run():
-    jar = ROOT / 'target/firestation-0.1.0.jar'
-    if not jar.is_file() or 'JAVA_HOME' not in os.environ:
+    if 'JAVA_HOME' not in os.environ:
+        raise SystemExit('请设置 JAVA_HOME，并先用 Maven verify 构建默认站端。')
+    sys.path.insert(0, str(ROOT/'simulator'))
+    from lab import station_archive
+    jar = station_archive()
+    if not jar.is_file():
         raise SystemExit('请设置 JAVA_HOME，并先用 Maven verify 构建默认站端。')
     with zipfile.ZipFile(jar) as package:
         files = package.namelist()

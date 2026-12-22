@@ -5,13 +5,13 @@
 
 ## 本机查看
 
-双击 [告警控制联调.cmd](告警控制联调.cmd) 打开浏览器和模拟面板，使用终端的 admin 临时口令登录。桌面联调请在项目根目录执行 `.\告警控制联调.cmd --desktop`。在面板触发异常后，点击「告警中心」查看与确认，进入「设备详情 → 设备控制」发送模拟指令并查看回执。关闭面板会释放临时库。详见[联调说明](backend/operations.md)。
+双击 [告警控制联调.cmd](告警控制联调.cmd) 会同时打开模拟面板、浏览器和 Electron。两个客户端使用同一站端，分别用联调窗口显示的 admin 临时口令登录。右上角应显示「模拟站 · 联调」。在面板触发异常后，两端均可查看读数和告警。任一端人工确认后，另一端下次刷新会同步。关闭面板将停止联调站并释放临时库。详见[联调说明](backend/operations.md)。
 
 要手动模拟告警、故障、恢复和控制回执，可双击 [设备模拟器.cmd](设备模拟器.cmd)。默认独立离线运行。切换协议和连接本地测试 MQTT 的步骤见[模拟器说明](backend/simulator/README.md)。
 
 在已完成构建的 Windows 工作区双击根目录的 [网页端入口.cmd](网页端入口.cmd) 打开默认浏览器，或双击 [桌面端入口.cmd](桌面端入口.cmd) 打开 Electron。
 
-两个入口优先使用指定的 `FIRE_HTTP_PORT`。未指定时，脚本会查找本项目已启动的临时站和本机 18080 端口上的站端服务。两者都没有时，首次启动会创建使用独立 MySQL、Spring Boot 和固定帧 MQTT 测试对端的临时站。稍后打开另一个入口可共用该站。
+两个入口优先使用指定的 `FIRE_HTTP_PORT`。未指定时依次查找已启动的告警联调站、项目只读临时站和本机 18080 端口上的站端服务。找不到时创建使用独立 MySQL、Spring Boot 和固定帧 MQTT 测试对端的只读临时站。已打开的只读窗口保持原连接，联调请使用新打开的窗口。
 
 临时站使用启动窗口显示的 admin 和随机口令登录。请保留该窗口，按 Ctrl+C 可停止临时站并释放临时数据。首次采集需要几秒钟。
 
@@ -55,7 +55,7 @@
 
 已构建默认 JAR 且备齐[模拟器依赖](backend/simulator/README.md#完整验收)时，在 backend 目录设置 JAVA_HOME 后运行 `python -B -X utf8 tests/simulation.py`，可依次验证网页与桌面端、在线双线采集、通信配置、模拟告警控制接口和界面。脚本使用独立临时库和回环端口，输出目录为 `backend/target/simulation-日期-时间`。某组失败仍继续执行后续测试，最终以非零状态退出。详见[本机联调记录](backend/simulation-report.md)。
 
-1. 准备 Node、Java 21、Maven、Python 3、mysql、mysqld 和 Chrome。在 frontend 执行 `npm.cmd ci` 和 `npm.cmd test`。前端测试覆盖类型、构建和独立演示回归。
+1. 准备 Node、Java 21、Maven、Python 3、mysql、mysqld 和 Chrome。在 frontend 执行 `npm.cmd ci` 和 `npm.cmd test`。前端测试覆盖类型、构建以及正式入口的监测卡片、趋势、筛选和布局回归。
 2. 在 backend 执行 `mvn verify`。本机离线工具和 Maven 缓存见 [后端说明](backend/README.md)。Maven 重新构建联网入口并打入 target/firestation-0.1.0.jar，不打包演示入口。修改联网页面后请重新构建 JAR。Windows 下请先用 Ctrl+C 停止正在占用该 JAR 的临时联调进程。
 3. 回到根目录执行 `.\网页端入口.cmd --test`。脚本逐项验证双模块持续采集、离线历史、浏览器异常恢复和 Electron，再核对两个单模块的缺测与到期清屏。浏览器截图在 backend/target/online-*.png。测试端发送固定帧，读库错误提示由浏览器注入 503 验证。
 

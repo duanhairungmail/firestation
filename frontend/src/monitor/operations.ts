@@ -47,13 +47,13 @@ export const states: Record<string,string> = {
   PROFILE_MISMATCH:'回放模式不匹配', STORAGE_ERROR:'存储异常', INVALID_STATUS:'状态字异常',
   INVALID_REPLY:'响应无效', UNKNOWN:'状态未知', DISABLED:'采样停用',
 }
-const levels = ['','示警','预警','巡警','火警1','火警2']
+export const smokeLevels = ['示警','预警','巡警','火警1','火警2']
 const faults = ['气流堵塞','气流漏气','风扇故障','显示屏通信故障',
   ...Array.from({length:10},(_,i)=>'系统故障'+(i+1)), '温湿度传感器故障','电压故障']
 export function alarmName(a: Alarm) {
   if (a.type === 'CURRENT_LIMIT') return '回路越限'
   if (a.type === 'WORK_ABNORMAL') return '工作异常'
-  if (a.type.startsWith('SMOKE_LEVEL_')) return levels[Number(a.type.slice(12))] || a.type
+  if (a.type.startsWith('SMOKE_LEVEL_')) return smokeLevels[Number(a.type.slice(12))-1] || a.type
   if (a.type.startsWith('FAULT_')) {
     const bit = Number(a.type.slice(6))
     return a.module === 'current' ? '模拟故障位 '+bit : faults[bit] || a.type

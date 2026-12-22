@@ -1,5 +1,4 @@
 """在回环地址启动临时 MySQL、JAR 和固定帧 MQTT 对端。--serve 用于人工联调。"""
-import http.client
 import json
 import os
 import re
@@ -7,12 +6,12 @@ import select
 import socket
 import subprocess
 import sys
-import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from p01 import HOST, REQUESTS, REPLIES, app, mysql, subscribe, exchange, wait_for, packet
-from lab import ADMIN, ROOT, TARGET
+from lab import ADMIN, TARGET, station_archive
+from launcher import open_clients, operations_port, station_running
 from scenario import seal
 
 
@@ -67,35 +66,23 @@ def simulate(listener, stop=None, observed=None):
 
 
 def open_client(port):
-    if '--desktop' in sys.argv:
-        frontend = ROOT.parent / 'frontend'
-        electron = frontend / 'node_modules/electron/dist/electron.exe'
-        subprocess.Popen([electron, frontend], cwd=frontend,
-                         env=dict(os.environ, FIRE_HTTP_PORT=str(port)))
-    else:
-        webbrowser.open(f'http://{HOST}:{port}/')
+    desktop = '--desktop' in sys.argv
+    open_clients(port, desktop=desktop, browser=not desktop)
 
 
-def station_running(port):
-    # 只检查本站未登录响应，不提交密码或复用另一个客户端的会话。
-    conn = http.client.HTTPConnection(HOST, port, timeout=2)
-    try:
-        conn.request('GET', '/api/v1/station')
-        response = conn.getresponse()
-        return response.status == 401 and bool(response.getheader('X-Request-Trace-Id'))
-    except (OSError, http.client.HTTPException):
-        return False
-    finally:
-        conn.close()
-
-
-def launch():
+def launch(folder=TARGET):
     configured = os.environ.get('FIRE_HTTP_PORT')
     if configured:
         port = int(configured)
         if not 1 <= port <= 65535:
             raise ValueError('FIRE_HTTP_PORT 无效')
         open_client(port)
+        return
+
+    active = operations_port(folder)
+    if active:
+        print(f'连接告警联调站 http://{HOST}:{active}/ ，请使用联调窗口的临时口令。', flush=True)
+        open_client(active)
         return
 
     if os.name != 'nt':
@@ -123,7 +110,7 @@ def launch():
         if station_running(18080):
             open_client(18080)
             return
-        if not (TARGET / 'firestation-0.1.0.jar').is_file():
+        if not station_archive().is_file():
             raise SystemExit('请先在 backend 构建站端 JAR，详见 README.md。')
 
         def ready(port):

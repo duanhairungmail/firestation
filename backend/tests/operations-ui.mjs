@@ -10,7 +10,7 @@ const require = createRequire(new URL('../../frontend/package.json',import.meta.
 const {chromium,_electron} = require('playwright-core')
 const pipe = createInterface({input:process.stdin})
 const input = pipe[Symbol.asyncIterator]()
-const {port,password} = JSON.parse((await input.next()).value)
+const {port,desktopPort,password} = JSON.parse((await input.next()).value)
 const base = 'http://127.0.0.1:'+port+'/'
 async function inject(changes) {
   console.log('INJECT '+JSON.stringify(changes))
@@ -31,16 +31,34 @@ const count = async (active,unconfirmed)=>{
     return text?.includes('全站活动 '+a) && text.includes('未确认 '+u)
   },[active,unconfirmed])
 }
-async function login() {
-  page.setDefaultTimeout(12000)
-  page.on('pageerror',e=>errors.push(e.message))
-  page.on('console',m=>{if(m.type()==='error') errors.push(m.text())})
-  page.on('request',r=>{
+async function login(client=page) {
+  client.setDefaultTimeout(12000)
+  client.on('pageerror',e=>errors.push(e.message))
+  client.on('console',m=>{if(m.type()==='error') errors.push(m.text())})
+  client.on('request',r=>{
     if (r.method()==='POST' && !r.url().endsWith('/session')) writes.push([r.url(),r.postDataJSON()])
   })
-  await page.fill('#pass',password)
-  await page.click('#login button')
-  await visible('[data-id=S-A] .signal-line .FRESH')
+  await client.fill('#pass',password)
+  await client.click('#login button')
+  await client.locator('[data-id=S-A] .signal-line .FRESH').waitFor()
+}
+async function desktopWindow() {
+  app = await _electron.launch({
+    executablePath:require('electron'),
+    args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'ops-ui-')),fileURLToPath(new URL('../../frontend',import.meta.url))],
+    env:{...process.env,FIRE_HTTP_PORT:String(desktopPort)}
+  })
+  const desktop = await app.firstWindow()
+  await login(desktop)
+  assert.equal(desktop.url(),base)
+  return desktop
+}
+async function sameReading(clients,value,active,unconfirmed) {
+  await Promise.all(clients.map(client=>client.waitForFunction(([v,a,u])=>{
+    const text = document.querySelector('.ops-strip')?.innerText || ''
+    return document.querySelector('[data-id=S-A] .values b')?.innerText===String(v) &&
+      text.includes('全站活动 '+a) && text.includes('未确认 '+u)
+  },[value,active,unconfirmed])))
 }
 async function control(action,outcome='ACKNOWLEDGED') {
   const before = writes.length
@@ -71,11 +89,45 @@ async function check() {
   await page.goto(base)
   await login()
   await count(0,0)
+  const desktop = await desktopWindow()
+  const clients = [page,desktop]
+  await sameReading(clients,0,0,0)
+  // Windows 桌面滚动条会占据布局宽度，Chrome 无头模式则不占。对齐可用区域后只容许像素取整。
+  const viewport = await desktop.evaluate(()=>({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight}))
+  await page.setViewportSize(viewport)
+  const layout = client=>client.locator('.smoke-grid').evaluate(grid=>{
+    const css=getComputedStyle(grid)
+    const card=grid.firstElementChild.getBoundingClientRect()
+    return {cols:css.gridTemplateColumns.split(' ').length,rows:css.gridTemplateRows.split(' ').length,
+      width:card.width,height:card.height,area:[document.documentElement.clientWidth,document.documentElement.clientHeight]}
+  })
+  const [webGrid,deskGrid] = await Promise.all(clients.map(layout))
+  for (const grid of [webGrid,deskGrid]) {
+    assert.equal(grid.cols,4)
+    assert.equal(grid.rows,2)
+  }
+  assert.deepEqual(webGrid.area,deskGrid.area)
+  for (const key of ['width','height']) {
+    assert.ok(Math.abs(webGrid[key]-deskGrid[key])<=1,JSON.stringify({webGrid,deskGrid}))
+  }
+  for (const client of clients) {
+    assert.equal(await client.inputValue('[aria-label=每页台数]'),'8')
+    assert.equal(await client.locator('.smoke-card').count(),2)
+  }
+  await page.setViewportSize({width:1280,height:720})
   await click('试听')
   await page.waitForFunction(()=>window.tones===1)
   await click('启用本机声音')
   await inject({'S-A':{level:4,faults:0x8004},'C-A':{loops:33,faults:2}})
-  await count(6,6)
+  await sameReading(clients,320,6,6)
+  for (const client of clients) {
+    const fits = await client.locator('[data-id=S-A].smoke-card').evaluate(card=>{
+      const code = card.querySelector('.code')
+      return code.clientHeight>=code.scrollHeight && card.scrollHeight<=card.clientHeight+1
+    })
+    assert.ok(fits,'告警换行后应完整显示设备编号和卡片内容')
+  }
+  await desktop.screenshot({path:'target/ops-desktop-shared.png'})
   await page.waitForFunction(()=>window.tones>=2)
   await click('本机静音')
   assert.equal(await page.evaluate(()=>window.contexts.length),1)
@@ -83,6 +135,15 @@ async function check() {
   assert.match(await page.innerText('[data-id=S-A] .signal-line'),/火警1.*2 项故障/)
   await visible('[data-id=S-A] .block:nth-last-child(1) .FRESH')
   await page.screenshot({path:'target/ops-dashboard.png'})
+  await page.selectOption('[aria-label=本页时效]','火警1')
+  await visible('[data-id=S-A]')
+  await page.selectOption('[aria-label=本页时效]','fault')
+  await visible('[data-id=S-A]')
+  await page.selectOption('[aria-label=本页时效]','')
+  await page.locator('.alarms .event').first().click()
+  await visible('.ops-dialog .change')
+  await click('关闭')
+  assert.equal(writes.length,0)
   await click('告警中心')
   await visible('[data-alarm=SMOKE_LEVEL_4]')
   assert.equal(await modal().locator('tbody tr').count(),6)
@@ -97,6 +158,10 @@ async function check() {
   await click('确认此告警')
   await modal().getByText(/已确认 · admin/).waitFor()
   await count(6,5)
+  await sameReading(clients,320,6,5)
+  await app.close()
+  app=undefined
+  console.log('PASS 网页和桌面独立登录同一联调站，卡片布局一致，离子数 0 → 320、6 条活动告警及确认同步')
   assert.equal(writes.length,2)
   await click('返回列表')
   await inject({'S-A':{faults:4}})
@@ -216,14 +281,7 @@ async function check() {
   await visible('#login')
   await page.waitForFunction(()=>window.contexts[0].state==='closed')
   await inject({'S-A':{faults:0}})
-  app = await _electron.launch({
-    executablePath:require('electron'),
-    args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'ops-ui-')),fileURLToPath(new URL('../../frontend',import.meta.url))],
-    env:{...process.env,FIRE_HTTP_PORT:String(port)}
-  })
-  page = await app.firstWindow()
-  await login()
-  assert.equal(page.url(),base)
+  page = await desktopWindow()
   await count(0,14)
   await openControls('S-B')
   await control('TEST_FAULT')

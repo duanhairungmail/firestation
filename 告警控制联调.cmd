@@ -6,7 +6,12 @@ set "PYTHONPATH=%CD%\target\py03"
 if /i "%~1"=="--test" goto test
 if /i "%~1"=="--test-ui" goto ui
 if /i "%~1"=="--desktop" goto desktop
-python -B -X utf8 simulator\operations.py --serve
+if /i "%~1"=="--browser" goto browser
+python -B -X utf8 simulator\operations.py --serve --both
+if errorlevel 1 pause
+exit /b
+:browser
+python -B -X utf8 simulator\operations.py --serve --browser
 if errorlevel 1 pause
 exit /b
 :desktop

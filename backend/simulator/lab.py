@@ -189,14 +189,23 @@ class Client:
         return self.call('station')
 
 
+def station_archive():
+    # Windows 上已运行的站端会锁定 JAR。只在新版旁路包更新时选用它，正常重新打包后自动回到默认文件。
+    default = TARGET / 'firestation-0.1.0.jar'
+    staged = TARGET / 'firestation-0.1.0.next.jar'
+    if staged.is_file() and (not default.is_file() or staged.stat().st_mtime_ns > default.stat().st_mtime_ns):
+        return staged
+    return default
+
+
 @contextlib.contextmanager
 def app(db_port, mqtt_port, mode='sc', failure=None, *, extra=(), name=None, period=2000):
     http_port = port()
     # 仅回归任务使用独立产物，两个正常启动入口仍使用默认站端。
     checking = os.getenv('FIRE_SIM_CHECK') == '1'
-    archive = 'firestation-check.jar' if checking else 'firestation-0.1.0.jar'
+    archive = TARGET / 'firestation-check.jar' if checking else station_archive()
     station_log = TARGET / ('station-check.log' if checking else 'station-test.log')
-    args = [JAVA, '-jar', TARGET / archive, '--spring.profiles.active=w-' + mode,
+    args = [JAVA, '-jar', archive, '--spring.profiles.active=w-' + mode,
             f'--station.db-port={db_port}', f'--station.broker-port={mqtt_port}', f'--server.port={http_port}',
             f'--station.period-ms={period}', f'--logging.file.name={station_log}']
     args.extend(extra)
