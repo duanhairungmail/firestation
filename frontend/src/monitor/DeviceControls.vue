@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { devicePath, message, time, type Device } from './api'
-import { operation, states, type Receipt, type ResultPage } from './operations'
+import { operation, parameters, settingResults, states, type Receipt, type ResultPage } from './operations'
 
 const props = defineProps<{device:Device, state:string}>()
 const emit = defineEmits<{close:[], changed:[]}>()
@@ -9,9 +9,11 @@ const actions: Record<string,string> = {
   RESET:'复位', MUTE:'设备消音', UNMUTE:'解除消音', TEST_FIRE:'火警测试', TEST_FAULT:'故障测试', TEST_STOP:'结束测试', CLEAR:'整机清警',
 }
 const outcomes: Record<string,string> = {
-  ACKNOWLEDGED:'已收到匹配回执', REJECTED:'设备拒绝', OFFLINE:'通信离线',
-  INVALID_REPLY:'回执无效，执行结果待核', TIMEOUT:'回执超时，执行结果待核',
-  UNKNOWN:'执行结果未知', PENDING:'已登记，等待结果',
+  ...settingResults, ACKNOWLEDGED:'已收到匹配回执',
+}
+function actionName(action:string) {
+  if (!action.startsWith('SET_')) return actions[action] || action
+  return '设置 · '+(parameters[props.device.module][action.slice(4)] || action)
 }
 const supported = props.device.module==='current' ? ['CLEAR'] : Object.keys(actions).filter(k=>k!=='CLEAR')
 const dialog = ref<HTMLDialogElement>()
@@ -115,7 +117,7 @@ async function query(id:string, action:string) {
     <div class="review" v-if="requestId">
       <div class="bar"><b role="status" v-if="busy">正在等待站端结果…</b>
         <strong v-else-if="receipt" :data-outcome="receipt.outcome" :class="receipt.outcome==='ACKNOWLEDGED'?'FRESH':'warning'">
-          {{actions[receipt.action]}} · {{outcomes[receipt.outcome] || receipt.outcome}}
+          {{actionName(receipt.action)}} · {{outcomes[receipt.outcome] || receipt.outcome}}
         </strong>
         <span v-if="error" role="alert">{{error}}</span><span class="spacer"></span>
         <button :disabled="busy" @click="query(requestId,requestedAction)">查询此请求</button>
@@ -132,7 +134,7 @@ async function query(id:string, action:string) {
       <div class="ops-table"><table>
         <thead><tr><th>发起时间</th><th>动作</th><th>操作人</th><th>结果</th><th>请求号</th></tr></thead>
         <tbody><tr v-for="row in history.items" :key="row.requestId">
-          <td>{{time(row.startedAt)}}</td><td>{{actions[row.action]}}</td><td>{{row.actor}}</td>
+          <td>{{time(row.startedAt)}}</td><td>{{actionName(row.action)}}</td><td>{{row.actor}}</td>
           <td>{{outcomes[row.outcome] || row.outcome}}</td>
           <td><button :disabled="busy" @click="query(row.requestId,row.action)">{{row.requestId}}</button></td>
         </tr></tbody>

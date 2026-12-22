@@ -4,6 +4,7 @@ import { labels, time, type Latest, type Module, type Station, type StationProfi
 import ProfilePanel from './ProfilePanel.vue'
 import InstallationPanel from './InstallationPanel.vue'
 import NetworkPanel from './NetworkPanel.vue'
+import ParameterPanel from './ParameterPanel.vue'
 
 const titles = {
   site:'站点信息', gateways:'网关管理', buses:'通信线路', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
@@ -12,10 +13,11 @@ const titles = {
 }
 export type Section = keyof typeof titles
 const props = defineProps<{
-  initial: Section, station: Station, module: Module, device?: Latest, loop: number, error: string
+  initial: Section, station: Station, module: Module, device?: Latest, loop: number, error: string, state:(id:string)=>string
 }>()
 const emit = defineEmits<{close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?]}>()
 const profilePanel = ref<InstanceType<typeof ProfilePanel>>()
+const parameterPanel = ref<InstanceType<typeof ParameterPanel>>()
 const networkPanel = ref<InstanceType<typeof NetworkPanel>>()
 const installationPanel=ref<InstanceType<typeof InstallationPanel>>()
 const targetId=ref(props.initial==='loops'||props.initial==='locations'?props.device?.deviceId:undefined)
@@ -25,6 +27,7 @@ function maintain(key:'loops'|'locations'|'devices',id:string) {
   tab.value=key
 }
 function canLeave() {
+  if (parameterPanel.value?.canLeave()===false) return false
   return installationPanel.value?.canLeave() !== false && profilePanel.value?.canLeave() !== false && networkPanel.value?.canLeave() !== false
 }
 function close() {
@@ -57,10 +60,10 @@ const totals = computed(() => props.station.modules.map(module => {
 type Preview = ({ fields: string[] } | { columns: string[] }) & { actions: string[] }
 const pending = computed<Partial<Record<Section, Preview>>>(() => ({
   map: { fields:['平面图名称','所属位置'], actions:['上传平面图','设备定位','删除'] },
-  parameters: {
+  parameters: enabled ? undefined : {
     fields: current.value ? ['I0 设置','IR 设置','开路设置','过压设置','欠压设置','温湿度设置','设备时间']
       : ['基础信息','设置参数','告警参数','工厂参数'],
-    actions: enabled ? ['读取','设置'] : current.value ? ['读取','设置','回路设置','告警清除'] : ['读取','设置','消音','复位','自检']
+    actions: current.value ? ['读取','设置','回路设置','告警清除'] : ['读取','设置','消音','复位','自检']
   },
   io: { fields:['输出端口','关联设备','输出状态'], actions:['设备选型','切换输出','保存'] },
   settings: { fields:['用户管理','采集任务周期','告警阈值','报警设置'], actions:['新增用户','保存','暂停采集','数据备份','数据还原','软件升级'] },
@@ -73,10 +76,11 @@ const preview = computed(() => pending.value[tab.value])
 </script>
 
 <template>
-<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
+<dialog ref="dialog" class="management" :class="{'network-dialog':networkTab||installationTab||tab==='parameters'}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
   <div class="bar">
     <h2 id="section-title">{{titles[tab]}}</h2>
     <span v-if="preview" class="pending">暂未开放</span>
+    <span v-else-if="tab==='parameters'" class="blue">模拟站 · 设备读写</span>
     <span v-else-if="tab!=='site' && !networkTab && !installationTab" class="blue">只读</span>
     <span class="spacer"></span>
     <small class="station-heading" :title="station.name">{{station.name}} · {{labels[module]}}</small>
@@ -85,12 +89,14 @@ const preview = computed(() => pending.value[tab.value])
   <div class="management-body">
     <div class="sections" aria-label="管理菜单">
       <button v-for="key in menus" :key="key" :aria-current="tab===key?'page':undefined" @click="select(key)">
-        {{titles[key]}}<small v-if="key in pending && !(enabled && (key==='alarms'||key==='alarmStats'))">暂未开放</small>
+        {{titles[key]}}<small v-if="pending[key] && !(enabled && (key==='alarms'||key==='alarmStats'))">暂未开放</small>
       </button>
     </div>
     <section class="management-content" :key="tab">
       <p v-if="error" role="alert">{{error}}　数据更新已暂停</p>
       <ProfilePanel v-if="tab==='site'" ref="profilePanel" :station="station" @profile="emit('profile',$event)"/>
+      <ParameterPanel v-else-if="enabled && tab==='parameters'" ref="parameterPanel" :station="station" :module="module"
+        :initial="device?.deviceId" :loop="loop" :state="state"/>
       <NetworkPanel v-else-if="networkTab" ref="networkPanel" :kind="networkTab" :station="station" :module="module"
         :initial-id="targetId" @maintain="maintain" @changed="emit('network')" @detail="emit('detail',$event)" @ledger="emit('ledger')" @navigate="select"/>
       <InstallationPanel v-else-if="installationTab" ref="installationPanel" :station="station" :module="module" :mode="installationTab"
@@ -106,6 +112,7 @@ const preview = computed(() => pending.value[tab.value])
       </template>
       <template v-else-if="preview">
         <p v-if="tab==='parameters' && device">{{device.name}} · {{device.deviceId}} {{current?' · '+loop+' 路':''}}</p>
+        <p v-if="tab==='parameters'">当前为只读采集站。请从「告警控制联调」入口打开模拟站，登录后可读取和设置设备参数。</p>
         <div v-if="'fields' in preview" class="pending-fields">
           <label v-for="name in preview.fields" :key="name">{{name}}<input disabled placeholder="暂未开放"></label>
         </div>

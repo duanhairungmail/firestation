@@ -85,6 +85,31 @@ public final class OperationsController {
         return result(authorize(r), runtime.operations().status());
     }
 
+    // 读参数会发起一次模拟设备请求，必须由用户明确触发。普通 GET 不访问设备。
+    @PostMapping(value="/devices/{id}/{kind:reads|settings}", consumes="application/json")
+    public Object parameters(@PathVariable String id, @PathVariable String kind,
+                             @RequestBody Map<String,Object> body, HttpServletRequest r) {
+        String trace = authorize(r);
+        boolean read = kind.equals("reads");
+        var keys = read ? Set.of("group","revision") : Set.of("group","revision","expected","values","requestId");
+        if (!body.keySet().equals(keys) || !(body.get("group") instanceof String group)
+                || !(body.get("revision") instanceof Number revision)
+                || !(revision instanceof Long || revision instanceof Integer))
+            throw new ResponseStatusException(BAD_REQUEST, "参数请求格式无效");
+        runtime.readLock().lock();
+        try {
+            long version = revision.longValue();
+            if (version != runtime.revision()) throw new ResponseStatusException(CONFLICT, "设备档案已改变，请刷新后重新读取");
+            if (read) return result(trace, runtime.operations().parameters(id, group, version));
+            if (!(body.get("expected") instanceof List<?> expected) || !(body.get("values") instanceof List<?> values)
+                    || !(body.get("requestId") instanceof String request))
+                throw new ResponseStatusException(BAD_REQUEST, "请提供原值、设置值和请求号");
+            return result(trace, runtime.operations().configure(id, group, version, uuid(request), expected, values));
+        } finally {
+            runtime.readLock().unlock();
+        }
+    }
+
     @GetMapping("/devices/{id}/controls")
     public Object history(@PathVariable String id, HttpServletRequest r) {
         String trace = authorize(r, "limit", "offset");

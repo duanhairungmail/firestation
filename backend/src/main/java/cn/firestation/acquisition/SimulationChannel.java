@@ -31,6 +31,7 @@ public final class SimulationChannel {
     private static String up(Bus bus) { return "firetopic/" + bus.gateway() + "/ops/up"; }
 
     void receive(MqttTransport.Session session, String topic, byte[] payload) {
+        // 最大参数组 12 字，FS1 头 19 字节，正常读帧最多 29 字节。
         if (payload.length < 24 || payload.length > 51) return;
         var buf = ByteBuffer.wrap(payload);
         if (buf.get() != 'F' || buf.get() != 'S' || buf.get() != '1') return;
@@ -40,11 +41,20 @@ public final class SimulationChannel {
         }
     }
 
-    private static byte[] frame(int slave, int fc, int address, int value) {
-        ByteBuffer b = ByteBuffer.allocate(fc == 16 ? 11 : 8);
+    static byte[] frame(int slave, int fc, int address, int value) {
+        if (fc == 16) return writeGroup(slave, address, List.of(value));
+        ByteBuffer b = ByteBuffer.allocate(8);
         b.put((byte) slave).put((byte) fc).putShort((short) address);
-        if (fc == 16) b.putShort((short) 1).put((byte) 2);
         b.putShort((short) value);
+        int crc = FrameValidator.crc16(b.array());
+        return b.put((byte) crc).put((byte) (crc >>> 8)).array();
+    }
+
+    static byte[] writeGroup(int slave, int address, List<Integer> words) {
+        var b = ByteBuffer.allocate(9 + 2 * words.size());
+        b.put((byte) slave).put((byte) 16).putShort((short) address)
+                .putShort((short) words.size()).put((byte) (2 * words.size()));
+        for (int word : words) b.putShort((short) word);
         int crc = FrameValidator.crc16(b.array());
         return b.put((byte) crc).put((byte) (crc >>> 8)).array();
     }
@@ -104,6 +114,14 @@ public final class SimulationChannel {
         int crc = (reply[last] & 255) | ((reply[last + 1] & 255) << 8);
         if (FrameValidator.crc16(reply) != crc) return "INVALID_REPLY";
         if (reply.length == 5 && (reply[1] & 255) == (request[1] | 128) && reply[2] != 0) return "REJECTED";
+        if (request[1] == 1) {
+            int count = Byte.toUnsignedInt(request[5]);
+            int bytes = (count + 7) / 8;
+            // 线圈低位在前。末字节超出读取数量的高位必须为零。
+            return reply[1] == 1 && reply.length == bytes + 5 && reply[2] == bytes
+                    && (Byte.toUnsignedInt(reply[2 + bytes]) >>> ((count - 1) % 8 + 1)) == 0
+                    ? "VALID" : "INVALID_REPLY";
+        }
         if (request[1] == 3 || request[1] == 4) {
             return FrameValidator.inspect(request[0] & 255, request[1], request[5], reply)
                     == FrameValidator.Result.VALID ? "VALID" : "INVALID_REPLY";

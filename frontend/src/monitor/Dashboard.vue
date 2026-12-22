@@ -416,7 +416,6 @@ refresh()
                 <button @click="alarms('unconfirmed',selected)">告警确认</button>
                 <button @click="alarms('history',selected)">告警记录</button>
                 <button class="active" @click="controls=detail">设备控制</button>
-                <small class="pending">设备参数暂未开放</small>
               </template>
               <template v-else>
                 <template v-if="!current"><button disabled>消音</button><button disabled>复位</button><button disabled>自检</button></template>
@@ -562,7 +561,7 @@ refresh()
 </main>
 <FloorPreview ref="floor" :devices="shown" :module="module" :revision="station.networkRevision" :describe="info"
   @detail="openDevice" @locations="section='locations'"/>
-<Management v-if="section" :initial="section" :station="station" :module="module" :device="focus" :loop="loop"
+<Management v-if="section" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
   :error="error" @profile="applyProfile" @close="section=undefined" @ledger="home(true)" @alarms="alarms($event)"
   @network="homeAfterChange" @detail="managedDetail"/>
 <AlarmCenter v-if="center" :initial="center.view" :device="center.device" :alarm-id="center.alarmId" :station="station" :revision="snapshot?.active" :warning="warning"

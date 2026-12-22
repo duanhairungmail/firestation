@@ -4,6 +4,7 @@ from current_replay import GROUPS, aggregate_flags
 import heapq
 import struct
 import time
+from datetime import datetime, timezone, timedelta
 
 from scenario import LINES, seal
 
@@ -30,6 +31,14 @@ def write_words(slave, address, words):
     return seal(struct.pack(f">BBHHB{count}H", slave, 16, address, count, count * 2, *words))
 
 
+def smoke_defaults():
+    # 参数与模拟故障输入相互独立。时钟为可核对的台架寄存器快照，写入不会改动计算机时间。
+    now = datetime.now(timezone(timedelta(hours=8)))
+    clock = [20, now.year % 100, now.month, now.day, now.hour, now.minute, now.second]
+    levels = [200, 5, 150, 5, 100, 5, 50, 5, 25, 5]
+    return clock + levels * 2 + [8, 0, 18, 0, 1, 7, 2, 1, 1, 80, 0, 2]
+
+
 @dataclass
 class Smoke:
     profile: str
@@ -39,6 +48,8 @@ class Smoke:
     test: int = 0
     online: bool = True
     resets: int = 0
+    registers: list = field(default_factory=smoke_defaults)
+    switches: list = field(default_factory=lambda: [1, 1, 1, 1, 1, 1, 0, 1, 0])
 
     @property
     def status(self):
@@ -63,14 +74,52 @@ class Smoke:
             if self.profile == "V1.5":
                 data += [100, 95, 90, 85, 80, 0, 0, 0, 0, 1, 325, 0, 2400]
             return span(data, start - 1, count)
-        if self.profile == "V1.5" and (fc, start, count) == (3, 38, 1):
-            return [self.test]
+        if self.profile == "V1.5" and fc == 3:
+            self.registers[37] = self.test
+            return span(self.registers, start - 1, count)
         if self.profile == "南瑞怡和" and fc == 3:
             if start in range(8, 28, 2) and count == 1:
                 return [100 - (start - 8) // 2]
             if (start, count) == (32, 1):
                 return [1]
         return None
+
+    def parameter(self, fc, address, value, apply):
+        if fc == 5:
+            if address not in (1, 2, 3, 4, 5, 6, 9):
+                return 2
+            if value not in (0, 0xff00):
+                return 3
+            if apply:
+                self.switches[address - 1] = int(bool(value))
+            return 0
+        if fc == 6:
+            bounds = {34: (1, 3), 35: (0, 1), 36: (0, 1), 37: (20, 100), 39: (1, 4)}
+            if address not in bounds:
+                return 2
+            low, high = bounds[address]
+            if not low <= value <= high:
+                return 3
+            if apply:
+                self.registers[address - 1] = value
+            return 0
+        if fc != 16 or (address, len(value)) not in ((1, 7), (8, 10), (18, 10), (28, 4)):
+            return 2
+        if address == 1:
+            if value[0] != 20 or value[1] > 99:
+                return 3
+            try:
+                datetime(2000 + value[1], *value[2:])
+            except ValueError:
+                return 3
+        elif address == 28:
+            if any(v > (59 if i % 2 else 23) for i, v in enumerate(value)):
+                return 3
+        elif any((v > 60 if i % 2 else not 1 <= v <= 255) for i, v in enumerate(value)):
+            return 3
+        if apply:
+            self.registers[address - 1:address - 1 + len(value)] = value
+        return 0
 
     def control(self, fc, address, value, apply):
         if self.profile == "申弘":
@@ -114,6 +163,8 @@ class Current:
     alarm_a: int = 0
     alarm_b: int = 0
     settings: dict = field(default_factory=dict)
+    # 简易模式单独保存参数。不要把回放模式中的同址数据带入联调站。
+    parameters: dict = field(default_factory=dict)
     waves: dict = field(default_factory=dict)
 
     @property
@@ -137,11 +188,22 @@ class Current:
                 return None
             # 不删除 123/124 的占位。状态输入与测量原字独立，避免把关联字段当动作依据。
             return [self.settings.get(i, self.waves.get(i, i)) for i in range(start, start + count)]
-        data = list(range(72, 137))
+        if 128 <= start and start + count <= 178:
+            return [self.parameters.get(i, i) for i in range(start, start + count)]
+        data = [self.parameters.get(i, i) for i in range(72, 137)]
         for i in range(6):
             if self.loops & (1 << i):
                 data[75 - 72 + i] = 800 + i
         return span(data, start - 72, count)
+
+    def parameter(self, fc, address, words, apply):
+        if fc != 16 or (address, address + len(words) - 1) not in GROUPS:
+            return 2
+        if address == 176 and words[1] > 1000:
+            return 3
+        if apply:
+            self.parameters.update(enumerate(words, address))
+        return 0
 
     def control(self, fc, address, value, apply):
         if fc != 16:
@@ -232,7 +294,7 @@ class DeviceRunner:
         if fc == 16:
             if not 1 <= arg <= 123 or frame[6] != 2 * arg or len(frame) != 9 + 2 * arg:
                 raise ValueError("WRITE_LENGTH")
-            if arg != 1 and not (name == "C-A" and self.devices[name].replay):
+            if arg != 1 and not tagged and not (name == "C-A" and self.devices[name].replay):
                 raise ValueError("WRITE_LENGTH")
             arg = struct.unpack(f">{arg}H", frame[7:-2])
         self.serial += 1
@@ -257,8 +319,15 @@ class DeviceRunner:
                 response = seal(bytes([slave, fc, arg * 2]) + struct.pack(f">{arg}H", *words))
         elif fc == 1 and isinstance(dev, Smoke) and dev.profile == "V1.5" and (start, arg) == (8, 1):
             response = seal(bytes([slave, fc, 1, int(not dev.muted)]))
+        elif tagged and isinstance(dev, Smoke) and (fc, start, arg) == (1, 1, 9):
+            dev.switches[7] = int(not dev.muted)
+            bits = sum(v << i for i, v in enumerate(dev.switches))
+            response = seal(bytes([slave, fc, 2, bits & 255, bits >> 8]))
         elif fc in (5, 6, 16):
-            error = dev.control(fc, start, arg, False)
+            # 新增的参数设置只接受 FS1 模拟通道，原始主题和本地回放沿用原控制范围。
+            setting = tagged and (fc, start) not in ((5, 7), (5, 8), (6, 38), (16, 11))
+            execute = dev.parameter if setting else dev.control
+            error = execute(fc, start, arg, False)
             if not error:
                 modes = self.local_mode if local else self.next_mode
                 mode = modes.pop(name, "ok")
@@ -268,7 +337,7 @@ class DeviceRunner:
                 if mode == "reject":
                     error = 4
                 else:
-                    dev.control(fc, start, arg, True)
+                    execute(fc, start, arg, True)
                     meta["applied"] = True
                     if mode == "lost":
                         return meta

@@ -135,11 +135,8 @@ public final class SimulationOperations {
         status.put(id, new Observation(id, result, System.currentTimeMillis(), prior.lastValidAt, prior.lastValidFrame));
     }
 
-    /** 按请求号返回首次结果。控制回执只更新操作流水，恢复与人工确认各走独立事务。 */
-    public Control execute(String id, String action, String request) {
-        var target = require(id);
-        byte[] frame = SimulationChannel.command(target.device(), action);
-        if (frame == null) throw new ResponseStatusException(BAD_REQUEST, "此设备不支持该动作");
+    // 参数预读、写入、回读占用同一个线路锁，不能与另一笔设置或状态轮询交错。
+    private <T> T onBus(Target target, java.util.function.Supplier<T> work) {
         var lock = busLocks.get(target.bus().id());
         try {
             if (!lock.tryLock(2, TimeUnit.SECONDS)) throw new ResponseStatusException(CONFLICT, "线路忙");
@@ -148,20 +145,83 @@ public final class SimulationOperations {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         }
         try {
+            return work.get();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void requireValid(String id) {
+        if (!enabled || workers.isShutdown() || !"VALID".equals(observation(id).state))
+            throw new ResponseStatusException(CONFLICT, "没有有效的模拟设备状态，请检查连接和协议模式");
+    }
+
+    public ParameterPlan.Snapshot parameters(String id, String group, long revision) {
+        var target = require(id);
+        var plan = ParameterPlan.of(target.device(), group);
+        return onBus(target, () -> {
+            requireValid(id);
+            return plan.read(channel, target, revision);
+        });
+    }
+
+    public record SettingResult(Control receipt, ParameterPlan.Snapshot readback) {}
+
+    public SettingResult configure(String id, String group, long revision, String request,
+                                   List<?> expected, List<?> values) {
+        var target = require(id);
+        var plan = ParameterPlan.of(target.device(), group);
+        var write = plan.prepare(target.device(), expected, values);
+        String action = "SET_" + group;
+        String hex = HexFormat.of().formatHex(write.frame());
+        return onBus(target, () -> {
+            var previous = store.control(request);
+            if (previous != null) {
+                if (!previous.deviceId().equals(id) || !previous.action().equals(action)
+                        || !previous.requestFrame().equals(hex))
+                    throw new ResponseStatusException(CONFLICT, "请求号已用于其他操作");
+                return new SettingResult(previous, null);
+            }
+            requireValid(id);
+            if (!plan.read(channel, target, revision).words().equals(expected))
+                throw new ResponseStatusException(CONFLICT, "设备参数已变化，请重新读取后核对");
+            store.begin(request, id, action, hex);
+            var reply = channel.exchange(target, write.frame());
+            String outcome = reply.outcome();
+            ParameterPlan.Snapshot actual = null;
+            // 回显只证明设备应答。超时或错帧即使读到目标值也不把本次请求标为成功。
+            if (!"REJECTED".equals(outcome) && !"OFFLINE".equals(outcome)) {
+                try {
+                    actual = plan.read(channel, target, revision);
+                    if ("ACKNOWLEDGED".equals(outcome))
+                        outcome = actual.words().equals(write.words()) ? "VERIFIED" : "MISMATCH";
+                } catch (ResponseStatusException readFailure) {
+                    if ("ACKNOWLEDGED".equals(outcome)) outcome = "READBACK_FAILED";
+                }
+            }
+            var receipt = store.finish(request, outcome,
+                    reply.frame() == null ? null : HexFormat.of().formatHex(reply.frame()));
+            return new SettingResult(receipt, actual);
+        });
+    }
+
+    /** 按请求号返回首次结果。控制回执只更新操作流水，恢复与人工确认各走独立事务。 */
+    public Control execute(String id, String action, String request) {
+        var target = require(id);
+        byte[] frame = SimulationChannel.command(target.device(), action);
+        if (frame == null) throw new ResponseStatusException(BAD_REQUEST, "此设备不支持该动作");
+        return onBus(target, () -> {
             var previous = store.control(request);
             if (previous != null) {
                 if (!previous.deviceId().equals(id) || !previous.action().equals(action))
                     throw new ResponseStatusException(CONFLICT, "请求号已用于其他操作");
                 return previous;
             }
-            if (!enabled || workers.isShutdown() || !"VALID".equals(observation(id).state))
-                throw new ResponseStatusException(CONFLICT, "没有有效的模拟设备状态");
+            requireValid(id);
             store.begin(request, id, action, HexFormat.of().formatHex(frame));
             var reply = channel.exchange(target, frame);
             return store.finish(request, reply.outcome(),
                     reply.frame() == null ? null : HexFormat.of().formatHex(reply.frame()));
-        } finally {
-            lock.unlock();
-        }
+        });
     }
 }

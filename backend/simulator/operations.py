@@ -9,6 +9,7 @@ import time
 import tempfile
 from pathlib import Path
 from uuid import uuid4
+from unittest.mock import patch
 
 from broker import broker
 from devices import DeviceRunner
@@ -39,6 +40,80 @@ def pumping(gateway):
             job.result()
 
 
+def check_parameters(api, runner):
+    revision = api.call("station")["networkRevision"]
+
+    def read(device, group, status=200):
+        result = api.call(f"devices/{device}/reads", "POST", dict(revision=revision, group=group), status)
+        if status == 200:
+            return result["data"]
+
+    def payload(snapshot, changes):
+        values = [str((word - f["offset"]) / f["scale"]) for word, f in zip(snapshot["words"], snapshot["fields"])]
+        for index, value in changes.items():
+            values[index] = str(value)
+        return dict(group=snapshot["group"], revision=revision, requestId=str(uuid4()),
+                    expected=snapshot["words"], values=values)
+
+    read("S-A", "I0", 400)
+    read("C-A", "CLOCK", 400)
+    for device, group, changes, expected in [
+            ("S-A", "DAY", {0: 231, 9: 0}, {0: 231, 9: 0}),
+            ("S-B", "NIGHT", {2: 222}, {2: 222}),
+            ("S-A", "SWITCH", {6: 1}, {6: 1}),
+            ("S-A", "OPTIONS", {4: 3}, {4: 3}),
+            ("S-A", "SCHEDULE", {1: 30}, {1: 30}),
+            ("S-A", "CLOCK", {1: 28, 2: 2, 3: 29}, {1: 28, 2: 2, 3: 29}),
+            ("C-A", "I0", {5: 0, 11: 65535}, {5: 0, 11: 65535}),
+            ("C-A", "IR", {1: 50}, {1: 50}),
+            ("C-A", "OPEN", {10: 12}, {10: 12}),
+            ("C-A", "UNDER", {0: 220.5}, {0: 2205}),
+            ("C-A", "OVER", {2: 260}, {2: 2600}),
+            ("C-A", "ENV", {0: -3.2, 1: 65.5}, {0: 468, 1: 655})]:
+        original = read(device, group)
+        body = payload(original, changes)
+        path = f"devices/{device}/settings"
+        result = api.call(path, "POST", body)["data"]
+        assert result["receipt"]["outcome"] == "VERIFIED", result
+        assert result["receipt"] == api.call(path, "POST", body)["data"]["receipt"]
+        actual = [expected.get(i, v) for i, v in enumerate(original["words"])]
+        assert result["readback"]["words"] == read(device, group)["words"] == actual
+        api.call(path, "POST", body | dict(requestId=str(uuid4())), 409)
+    assert read("S-B", "DAY")["words"][0] != 231
+    assert read("S-A", "NIGHT")["words"][2] != 222
+    for device, group, changes in [("S-A","COMM",{0:2}), ("C-A","MODEL",{0:2}),
+                                   ("S-A","CLOCK",{1:27}), ("S-A","DAY",{1:61}),
+                                   ("S-A","SWITCH",{0:0,1:0}), ("C-A","ENV",{1:"1.23"})]:
+        api.call(f"devices/{device}/settings", "POST", payload(read(device, group), changes), 400)
+    path = "devices/C-A/settings"
+    body = payload(read("C-A","ENV"), {0:0})
+    api.call(path,"POST",body | dict(revision=revision-1),409)
+    api.call(path,"POST",body | dict(address=11),400)
+    runner.inject("C-A",mode="lost")
+    lost = api.call(path,"POST",body)["data"]
+    assert lost["receipt"]["outcome"]=="TIMEOUT" and lost["readback"]["words"]==[500,655]
+    assert api.call("controls/"+body["requestId"])["data"]==lost["receipt"]
+    api.call(path,"POST",body | dict(values=["1","65.5"]),409)
+    runner.inject("C-A",mode="reject")
+    rejected = api.call(path,"POST",payload(read("C-A","ENV"), {0:1}))["data"]
+    assert rejected["receipt"]["outcome"]=="REJECTED" and read("C-A","ENV")["words"]==[500,655]
+    # 测试设备应答但未保存，以及设备写完后暂时拒绝回读。
+    dev = runner.devices["C-A"]
+    with patch.object(dev, "parameter", return_value=0):
+        mismatch = api.call(path, "POST", payload(read("C-A", "ENV"), {0:1}))["data"]
+        assert mismatch["receipt"]["outcome"] == "MISMATCH" and mismatch["readback"]["words"] == [500,655]
+    original_read = dev.read
+    def fail_readback(fc, start, count):
+        if start == 176 and dev.parameters[176] == 510:
+            return None
+        return original_read(fc, start, count)
+    with patch.object(dev, "read", side_effect=fail_readback):
+        unverified = api.call(path, "POST", payload(read("C-A", "ENV"), {0:1}))["data"]
+        assert unverified["receipt"]["outcome"] == "READBACK_FAILED" and unverified["readback"] is None
+    assert read("C-A", "ENV")["words"] == [510,655]
+    print("PASS 两类参数组读写、原字换算、跨线隔离、越界、冲突、去重、回读与丢回执", flush=True)
+
+
 def check(db, port, runner):
     def alarms(view="active", query=""):
         return api.call("alarms/" + view + query)["data"]["items"]
@@ -54,6 +129,7 @@ def check(db, port, runner):
 
     with station(db, port) as api:
         api.call("alarms/history", status=401)
+        api.call("devices/S-A/reads", "POST", dict(group="DAY", revision=0), 401)
         control("S-A", "MUTE", status=401)
         api.login()
         wait_for(lambda: all(x["state"] == "VALID" for x in api.call("operations/status")["data"]))
@@ -131,6 +207,7 @@ def check(db, port, runner):
         runner.inject("C-A", loops=0, faults=0)
         wait_for(lambda: len(alarms()) == 1)
         print("PASS 设备作用范围、请求去重、8 种回执与控制流水", flush=True)
+        check_parameters(api, runner)
 
     with station(db, port) as api:
         api.login()

@@ -48,6 +48,15 @@ export const states: Record<string,string> = {
   INVALID_REPLY:'响应无效', UNKNOWN:'状态未知', DISABLED:'采样停用',
 }
 export const smokeLevels = ['示警','预警','巡警','火警1','火警2']
+export const parameters:Record<Module,Record<string,string>> = {
+  smoke:{DAY:'白天告警',NIGHT:'夜间告警',SWITCH:'管道与使能',SCHEDULE:'昼夜时段',OPTIONS:'采样与场景',CLOCK:'设备时间',COMM:'通信信息'},
+  current:{I0:'总剩余电流 I0',IR:'阻性电流 IR',OPEN:'开路电流',UNDER:'欠压',OVER:'过压',ENV:'温湿度',MODEL:'型号与版本'},
+}
+export const settingResults:Record<string,string> = {
+  VERIFIED:'已写入，回读一致',MISMATCH:'已应答，回读不一致',READBACK_FAILED:'已应答，回读失败',
+  PROFILE_MISMATCH:'协议模式不匹配',REJECTED:'设备拒绝',OFFLINE:'通信离线',PENDING:'已登记，等待结果',
+  TIMEOUT:'回执超时，结果待核',INVALID_REPLY:'回执无效，结果待核',UNKNOWN:'执行结果未知',
+}
 const faults = ['气流堵塞','气流漏气','风扇故障','显示屏通信故障',
   ...Array.from({length:10},(_,i)=>'系统故障'+(i+1)), '温湿度传感器故障','电压故障']
 export function alarmName(a: Alarm) {

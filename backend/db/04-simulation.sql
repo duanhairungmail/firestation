@@ -40,7 +40,8 @@ CREATE TABLE sim_control (
     started_at BIGINT NOT NULL,
     finished_at BIGINT,
     outcome VARCHAR(24) NOT NULL,
-    request_frame VARCHAR(32) NOT NULL,
+    -- 12 字参数整组写的 RTU 帧为 33 字节，十六进制保存需要 66 个字符。
+    request_frame VARCHAR(96) NOT NULL,
     response_frame VARCHAR(64)
 );
 CREATE INDEX sim_control_time ON sim_control(started_at, request_id);

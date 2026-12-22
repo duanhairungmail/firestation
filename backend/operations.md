@@ -27,6 +27,33 @@
 3. 在 S-B 下拉框选「已执行·丢回执」并点「用于下次 MQTT 控制」，再进入 S-B 的「设备详情 → 设备控制 → 设备消音 → 确认发送」。面板已静音，页面显示回执超时。点「查询此请求」或流水中的请求号核对记录，查询不会重发。面板自带的本地控制按钮仅操作内存设备，不经过后端控制流水。
 4. 选 C-A「旧系统回放」，状态应变为 PROFILE_MISMATCH，现有告警保留。回到简易模式后恢复有效采集。切换本身不代表恢复。
 
+## 参数读写
+
+新版临时站使用 [04-simulation.sql](db/04-simulation.sql) 建表。已有联调库需要在更新程序前扩展 `sim_control.request_frame`，保留原流水。12 字参数组的 RTU 请求转为十六进制后占 66 个字符。选择对应模拟库后执行匹配数据库的语句。以下升级不适用于固定帧站。
+
+```sql
+-- MySQL
+ALTER TABLE sim_control MODIFY COLUMN request_frame VARCHAR(96) NOT NULL;
+-- openGauss（未联调）
+ALTER TABLE sim_control ALTER COLUMN request_frame TYPE VARCHAR(96);
+```
+
+在已登录的联调站调用以下两个 POST 接口，路径均加 `/api/v1`。访问需要有效的模拟设备状态和当前站点的 networkRevision。切换设备或组后重新读取。只接受下表列出的组，地址、功能码、换算和写入长度由 [ParameterPlan](src/main/java/cn/firestation/acquisition/ParameterPlan.java) 选择。
+
+| 设备 | 组 | 读取及设置范围 |
+| --- | --- | --- |
+| V1.5 | DAY、NIGHT | 8～17、18～27，火警 2 至示警，阈值和延时成对，整组写 |
+| V1.5 | SWITCH | 01 读线圈，05 单写管道 1～4、使能 5～6 或场景辅助 9 |
+| V1.5 | SCHEDULE、CLOCK | 28～31 昼夜起始时间、1～7 模拟时钟，整组写。时钟保存静态值供回读 |
+| V1.5 | OPTIONS、COMM | 06 单写 34～37、39。32、33 只读。测试及复位仍使用设备控制 |
+| C-A 简易模式 | UNDER、OVER | 128～133、134～139。三相阈值先列，三相延时后列 |
+| C-A 简易模式 | I0、IR、OPEN | 140～151、152～163、164～175。六路阈值先列，六路延时后列 |
+| C-A 简易模式 | ENV、MODEL | 176～177 温湿度上限。0～3 型号及版本只读 |
+
+- `POST /devices/{id}/reads` 提交 `group` 和 `revision`。返回 fields、words、readAt、writeFunction 等。fields 与 words 按相同索引对应，writeFunction 为 0 表示只读。界面值等于原字减 offset 后除以 scale。剩余电流的电压和湿度按 10 倍编码，温度按 10 倍加 500 编码。湿度的 0～100% 为模拟输入约束。电流阈值、延时均保留原字。通信写入和剩余电流校时编码待核。
+- `POST /devices/{id}/settings` 另传小写 UUID `requestId`、原始整数数组 `expected` 和按字段顺序排列的十进制字符串数组 `values`。单写组也需提交完整数组，限一处变化。整组写使用功能码 0x10。站端在同一线路锁中先重新读取，档案或原值冲突返回 409。写入前登记请求，写入后独立读取。返回 receipt 和可获得的 readback。
+- 只有正确回执和整组一致才记 VERIFIED。已应答但回读不一致记 MISMATCH，无法回读记 READBACK_FAILED。丢回执保留 TIMEOUT，读到目标值也不提升为 VERIFIED。重复的相同请求只返回首次流水，不再次操作设备。结果不明时用 `GET /controls/{requestId}` 查单笔流水，或从设备控制查看历史。
+
 ## 接口
 
 以下路径均加 `/api/v1`。先用现有 POST /session 登录，后续请求复用管理员会话。写请求使用 application/json。成功响应包含 simulation、requestTraceId、serverTime 和 data。时间为 UTC 毫秒。设备按本站台账校验，回路号为 1–6，事件中的 0 表示整机。
