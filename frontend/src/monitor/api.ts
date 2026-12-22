@@ -32,19 +32,21 @@ export interface Point {
   value: number | null
   unit: string | null
   hex?: string
+  legacyShort?: number | null
   legacyValue?: number | null
   legacyUnit?: string
   protocolValue?: number | null
   source: string
 }
 export interface Reading {
+  blockSeq?: number
   block: string
   sampleId: string | null
   requestId: string | null
   receivedAt: number | null
   ruleVersion: string
   points: Point[]
-  diagnostics: {address: number, rawUint16: number}[]
+  diagnostics: {address: number, rawUint16: number, scopeNo?: number, metricKey?: string}[]
 }
 export interface Block {
   block: string

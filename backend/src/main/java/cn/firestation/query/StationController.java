@@ -247,11 +247,13 @@ public final class StationController {
     }
 
     @GetMapping("/devices/{id}/history")
-    public MonitorQueryService.Page<?> history(HttpServletRequest request, @PathVariable String id) {
-        String trace = authorize(request, "block", "from", "to", "metric", "loopNo", "limit", "cursor");
+    public MonitorQueryService.HistoryPage history(HttpServletRequest request, @PathVariable String id) {
+        String trace = authorize(request, "block", "from", "to", "metric", "loopNo", "limit", "cursor", "report");
+        String report = request.getParameter("report");
+        if (report != null && (!"1".equals(report) || request.getParameter("cursor") != null)) throw badRequest();
         return runtime.query().history(trace, id, request.getParameter("block"), number(request, "from", 0),
                 number(request, "to", Long.MAX_VALUE), loop(request), request.getParameter("metric"),
-                request.getParameter("cursor"), limit(request));
+                request.getParameter("cursor"), limit(request), report != null);
     }
 
     /** 单独保留早期模拟器的原帧核对能力，避免遗漏 block 时退回无过滤原帧。 */

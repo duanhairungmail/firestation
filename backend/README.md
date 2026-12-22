@@ -153,7 +153,7 @@ GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.de
 列表和详情的每个区块都带 `remainingMs` 与 `line`。页面从请求发起时保守计时，到期或转入后台后撤销“有效”，保留原值与采集时间，收到新证明后才能恢复。缺少单调计时且墙钟异常时返回 `CLOCK_ANOMALY` 和空年龄。工程量历史先按整批分页、核对原帧与明细，最后按回路和指标裁剪。
 
 - 详情按区块核对规则、原始字和 sampleId。电流表点回路号后展开对照栏，设备级状态字始终单列。latest 返回整机 location、siteAddress 和 loops 资料，保留按回路号索引的 loopLocations。空位置不猜测。
-- 从测点打开历史。站点时间为 UTC+8，查询含起点、不含终点。每页样本按采集时间倒序，趋势为本页正序散点。切换条件后重新取首页，历史不定时轮询。
+- 从测点打开历史。站点时间为 UTC+8，查询含起点、不含终点。每页样本按采集时间倒序，趋势可看本页或完整区间的正序散点。切换条件后重新取首页，历史不定时轮询。
 - 阶段 08 复现需要与 05 相同的 Chrome、Node、playwright-core 和本地隔离环境。执行下方命令，结果在 target/b08-年月日-时分秒。分组重跑可在命令尾追加 single、B01、S01、B02、C02、B05、S05、C05、B06、dual、B08、S08、C08、Q1、Q3、Q12、Qmix。B02 组包含 B03、B04。B06 的等长计划另见 Maven verify 中 RequestSlotTest 的 T04，正式下行仍限四块。
 
 ```powershell
@@ -171,10 +171,11 @@ python -X utf8 tests/b08.py
 | GET /station | name 和 profileRevision 取已提交档案快照，初始名称为站号。timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅。pausedBuses 包含尚未关闭存储缺口的线路，lines 按线路返回任务状态、进度时间、退出原因及存储状态 |
 | GET /devices | 可传 module（smoke 或 current）、keyword（编号或名称的字面子串）、cursor、limit。按设备编号升序，附区块时效摘要 |
 | GET /devices/{id}/latest | 每块独立的时效、通信记录和 reading。可传 loopNo=1～6 筛选 C72，C00 保留设备级两字 |
-| GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit。例如 `/api/v1/devices/S-A/history?block=S14&metric=temperature` |
+| GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit，报表首页可加 report=1。例如 `/api/v1/devices/S-A/history?block=S14&metric=temperature&report=1` |
 | GET /devices/{id}/frames | 原阶段 01 无参历史数组迁至此处，最近 50 批原帧，rawFrame 为 Base64 |
 
 - 设备列表、历史均返回 `items` 和 `nextCursor`，默认每页 20，允许 1～100。下一页原样带回筛选条件及 cursor。末页游标为 null，换条件或服务重启后重取首页。历史按 receivedAt、blockSeq、sampleId 降序，时间窗使用 UTC 毫秒 [from,to)，省略时默认下界 0、上界 Long.MAX_VALUE。按整批分页。
+- 历史首页传 `report=1` 时，在同一读事务内返回整批总数 `totalBatches` 和可重读首页的 `firstCursor`。返回首页、区间统计和完整导出都保留原查询条件，去掉 report，以 firstCursor 作为 cursor 开始，随后按 nextCursor 续页。统计与导出须核对批次总数，游标只固定已提交序号上界，不延长数据保留期。普通实时趋势请求不计总数。
 - S01 支持 smokeline。S14 支持 temperature、humidity、voltage，单查 tempsign 时只返回诊断字。C72 支持 totalLeakage、resistiveLeakage、powerFactor、fundamental、h3、h5、h7、h9，只有该区块的历史允许传 loopNo。C00 支持 statusWord4、statusWord5。
 - `blocks[].freshness` 用于展示四态。站点 plans 的 freshSampleId 保留阶段 04 的提交证明语义。按 sampleId、requestId 核对原帧，按 requestTraceId 核对 HTTP 访问日志。三者各自独立。
 - 错误响应含 reason 与 message。无效参数 400，未登录 401，停用模块 403，未知设备 404，读库或批次复核失败 503。正常空窗返回 200 和空 items。

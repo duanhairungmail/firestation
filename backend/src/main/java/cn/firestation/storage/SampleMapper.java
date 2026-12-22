@@ -128,6 +128,13 @@ interface SampleMapper {
              """)
     List<Sample> latest(@Param("ids") Set<String> ids);
 
+    // 报表按整批计数。缺少明细也必须计入，后续复核失败时不能静默少导一批。
+    @Select("""
+            SELECT COUNT(*) FROM sample_batch WHERE device_id=#{f.deviceId} AND block_code=#{f.block}
+              AND received_at >= #{f.from} AND received_at < #{f.to} AND block_seq <= #{ceiling}
+            """)
+    long countBatches(@Param("f") Filter filter, @Param("ceiling") long ceiling);
+
     // EXISTS 必须在 LIMIT 前执行。只从批次表选取页键，完整的 48 个点不会占用 48 个分页名额。
     @Select("<script>SELECT " + COLUMNS + " " + """
              FROM sample_batch b WHERE device_id=#{f.deviceId} AND block_code=#{f.block}

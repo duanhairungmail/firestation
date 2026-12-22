@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 
 // 正式入口使用可重复的站端响应夹具。跨进程、实际入库和控制回执另外用 backend/tests 验证。
 const server = await preview({preview:{host:'127.0.0.1',port:0}})
@@ -28,6 +28,7 @@ try {
       points:block==='S01'?[point('smokeline',value,'万颗/cc')]:
         [point('temperature',-3.25,'°C'),point('humidity',0,'%'),point('voltage',24,'V')]}
   }
+  let reportFault=''
   await page.route('**/api/v1/**',async route=>{
     const url=new URL(route.request().url())
     const [,name,id,action]=url.pathname.split('/api/v1/').at(-1).match(/^([^/]+)(?:\/([^/]+)\/(.+))?$/)
@@ -44,9 +45,18 @@ try {
     else if(action==='history') {
       const start=Number(url.searchParams.get('cursor'))
       const size=Number(url.searchParams.get('limit'))
-      const items=Array.from({length:size},(_,i)=>reading(d,start+i))
+      const items=Array.from({length:Math.min(size,720-start)},(_,i)=>reading(d,start+i))
       if(!start) items[3].receivedAt=items[2].receivedAt
-      json={items,nextCursor:start+size<720?String(start+size):null}
+      if (size===100 && start===100) {
+        if (reportFault==='short') items.pop()
+        if (reportFault==='repeat') items[0].sampleId=reading(d,0).sampleId
+        if (reportFault==='offline') return route.fulfill({status:503,json:{message:'读库中断'},headers})
+      }
+      if (size===100 && start===0) {
+        items[0].points[0].raw=items[0].points[0].value=0
+        items[1].points[0]={...items[1].points[0],quality:'MISSING',raw:null,value:null}
+      }
+      json={items,nextCursor:start+size<720?String(start+size):null,totalBatches:720,firstCursor:'0',requestTraceId:'trace-'+start}
     } else if(name==='devices') json={items:devices.slice(0,Number(url.searchParams.get('limit'))),nextCursor:null}
     else throw Error(url.pathname)
     return route.fulfill({json,headers})
@@ -83,6 +93,47 @@ try {
   await click('查历史')
   await page.locator('#records tbody td').first().waitFor()
   assert.match(await page.innerText('#records tbody tr'),/S-02-S01-0/)
+  const reports=page.locator('#records')
+  const downloads=[]
+  page.on('download',d=>downloads.push(d))
+  await click('近三个月')
+  await reports.locator('tbody td').first().waitFor()
+  assert.match(await reports.locator('input').first().inputValue(),/^2026-09-21T07:30/)
+  for (reportFault of ['short','repeat','offline']) {
+    await click('导出完整区间 CSV')
+    await reports.getByRole('alert').filter({hasText:'导出失败'}).waitFor()
+    assert.equal(downloads.length,0)
+  }
+  reportFault=''
+  await click('统计完整区间')
+  await reports.locator('.metrics').filter({hasText:/有效 719.*缺测 1.*最低 0/}).waitFor()
+  await click('下一页')
+  await reports.locator('tbody .batch').first().filter({hasText:'S-02-S01-20'}).waitFor()
+  const download=page.waitForEvent('download')
+  await click('导出完整区间 CSV')
+  const exported=(await readFile(await (await download).path(),'utf8')).trim().split('\r\n').slice(1)
+  assert.equal(exported.length,720)
+  exported.forEach((line,i)=>assert.ok(line.includes('"S-02-S01-'+i+'"')))
+  assert.match(exported[1],/"","","万颗\/cc".*MISSING/)
+  await reports.locator('tbody .batch').first().click()
+  await reports.locator('dialog[open]').filter({hasText:'S-02-S01-20'}).waitFor()
+  await page.keyboard.press('Escape')
+  await click('按整日')
+  await reports.locator('input').first().fill('2026-12-21')
+  const dateRequest=page.waitForRequest(r=>r.url().includes('report=1'))
+  await click('查询')
+  const dates=new URL((await dateRequest).url()).searchParams
+  assert.equal(Number(dates.get('from')),Date.UTC(2026,11,20,16))
+  assert.equal(Number(dates.get('to')),Date.UTC(2026,11,21,16))
+  await reports.locator('.trend canvas').first().waitFor()
+  await page.setViewportSize({width:390,height:844})
+  assert.ok(await reports.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await page.setViewportSize({width:1440,height:900})
+  await click('按整日')
+  await reports.locator('input').first().fill('2027-01-01T00:00')
+  assert.ok(await reports.getByText('导出完整区间 CSV').isDisabled())
+  await click('查询')
+  await reports.getByRole('alert').filter({hasText:'结束时间须晚于开始时间'}).waitFor()
   await click('返回详情')
   await click('返回首页')
   await page.locator('[data-id=S-02].selected').waitFor()

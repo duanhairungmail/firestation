@@ -294,14 +294,14 @@ public final class SampleStore implements SampleWriter {
         }
     }
 
-    private enum HistoryMode { RAW_PROJECTION, COMPLETE_BATCH }
+    private enum HistoryMode { RAW_PROJECTION, COMPLETE_BATCH, REPORT_START }
 
     @Override public Page history(Filter requestedFilter, Cursor cursor, int limit) {
         return history(requestedFilter, cursor, limit, HistoryMode.RAW_PROJECTION);
     }
 
-    @Override public Page completeHistory(Filter requestedFilter, Cursor cursor, int limit) {
-        return history(requestedFilter, cursor, limit, HistoryMode.COMPLETE_BATCH);
+    @Override public Page completeHistory(Filter requestedFilter, Cursor cursor, int limit, boolean report) {
+        return history(requestedFilter, cursor, limit, report ? HistoryMode.REPORT_START : HistoryMode.COMPLETE_BATCH);
     }
 
     private void validateHistory(Filter f, Cursor cursor, int limit) {
@@ -318,7 +318,7 @@ public final class SampleStore implements SampleWriter {
         String deviceId = requestedFilter.deviceId();
         String block = requestedFilter.block();
         // 工程量查询先取整批，避免丢失明细的批次被 SQL 排除。游标始终绑定原条件。
-        boolean complete = mode == HistoryMode.COMPLETE_BATCH;
+        boolean complete = mode != HistoryMode.RAW_PROJECTION;
         Filter pageFilter = complete
                 ? new Filter(deviceId, block, requestedFilter.from(), requestedFilter.to(), null, null)
                 : requestedFilter;
@@ -335,7 +335,9 @@ public final class SampleStore implements SampleWriter {
             }
             Map<Integer, Boolean> settings = complete && "C72".equals(block)
                     ? settings(mapper.settings(deviceId)) : Map.of();
-            return new Page(load(mapper, rows, detailFilter), next, settings);
+            // 只在报表首页计算总数，与上界、首批明细共用同一读事务。实时趋势无需扫描整个时窗。
+            Long total = mode == HistoryMode.REPORT_START ? mapper.countBatches(pageFilter, ceiling) : null;
+            return new Page(load(mapper, rows, detailFilter), next, settings, ceiling, total);
         }
     }
 

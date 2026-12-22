@@ -191,8 +191,11 @@ public final class MonitorQueryService {
         return matchingProof.failure();
     }
 
-    public Page<Reading> history(String trace, String id, String block, long from, long to, Integer loop,
-                                 String metric, String cursor, int limit) {
+    public record HistoryPage(String requestTraceId, long serverTime, List<Reading> items, String nextCursor,
+                              Long totalBatches, String firstCursor) {}
+
+    public HistoryPage history(String trace, String id, String block, long from, long to, Integer loop,
+                               String metric, String cursor, int limit, boolean report) {
         var plans = devicePlans(id);
         if (block == null || from >= to) throw invalid("请指定区块和有效时间范围");
         Block code;
@@ -212,9 +215,13 @@ public final class MonitorQueryService {
         var filter = new Filter(id, block, from, to, loop, metric);
         var position = tokens.history(filter, cursor);
         return stored(trace, () -> {
-            var page = writer.completeHistory(filter, position, limit);
+            var page = writer.completeHistory(filter, position, limit, report);
             var items = page.batches().stream().map(batch -> reading(trace, plan, batch, page.settings(), loop, metric)).toList();
-            return new Page<>(trace, System.currentTimeMillis(), items, tokens.history(page.next()));
+            // to 是排他上界，故以它作为首页之前的位置。返回首页和导出均沿用原上界及过滤条件。
+            String first = report ? tokens.history(new SampleWriter.Cursor(filter, page.ceiling(), to,
+                    0, new UUID(0, 0).toString())) : null;
+            return new HistoryPage(trace, System.currentTimeMillis(), items, tokens.history(page.next()),
+                    page.totalBatches(), first);
         });
     }
 

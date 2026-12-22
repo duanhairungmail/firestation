@@ -26,8 +26,7 @@ const size=ref(6)
 const busy=ref(false)
 const error=ref('')
 const notice=ref('')
-const history=ref('')
-const historyLoop=ref(1)
+const history=ref(false)
 const controller=new AbortController()
 const now=()=>performance.now()
 onUnmounted(()=>controller.abort())
@@ -74,8 +73,6 @@ function resume() {
   clear()
 }
 const missing=computed(()=>kind==='devices'&&!data.value?.buses.length?'buses':kind==='buses'&&!data.value?.gateways.length?'gateways':undefined)
-const metrics:Record<string,string>={smokeline:'万颗/cc',temperature:'°C',humidity:'%',voltage:'V'}
-const historyKeys=isMeter?['totalLeakage','resistiveLeakage','powerFactor','fundamental','h3','h5','h7','h9']:Object.keys(metrics)
 function clear() { error.value=notice.value='' }
 function reset() { search.value=bus.value=state.value='';page.value=1 }
 watch([search,bus,state,size],()=>{page.value=1;selected.value=''}, {flush:'sync'})
@@ -101,7 +98,8 @@ async function load() {
     data.value=result
     latest.value=undefined
     editing.value=false
-    selected.value=history.value=''
+    selected.value=''
+    history.value=false
     reset()
     const index=items.value.findIndex(item=>item.id===id)
     if(id && index>=0) { page.value=Math.floor(index/size.value)+1;selected.value=id }
@@ -169,12 +167,9 @@ load()
     <NetworkEdit v-if="editing" ref="editor" :key="data.revision" :restore="restore" :kind="kind" :module="module" :data="data" :original="current" :busy="busy" :stale="!!stale"
       @save="save" @cancel="cancel" @clear="clear"/>
     <template v-else-if="history && current">
-      <div class="bar"><button @click="history=''">返回档案</button><h3>{{current.name}}</h3>
-        <select v-if="isMeter" v-model.number="historyLoop" aria-label="历史回路"><option v-for="n in 6" :key="n" :value="n">{{n}} 路</option></select>
-        <select v-model="history" aria-label="历史指标"><option v-for="key in historyKeys" :key="key" :value="key">{{deviceLabels[key]}}</option></select>
-      </div>
-      <Records :key="history+historyLoop" :device="current.id" :server-offset="station.serverTime-now()"
-        :target="{block:isMeter?'C72':history==='smokeline'?'S01':'S14',point:{metric:history,scopeNo:isMeter?historyLoop:0,unit:metrics[history]??null}}"/>
+      <div class="bar"><button @click="history=false">返回档案</button><h3>{{current.name}} · {{current.id}}</h3></div>
+      <Records :key="current.id" :device="current.id" :server-offset="station.serverTime-now()"
+        :target="{block:isMeter?'C72':'S01',point:{metric:isMeter?'totalLeakage':'smokeline',scopeNo:isMeter?1:0}}"/>
     </template>
     <template v-else>
       <div class="bar heading"><h3>{{title}}</h3><small>配置版本 {{data.revision}}</small>
@@ -231,7 +226,7 @@ load()
           <button v-if="current.enabled" :disabled="busy || !!stale" @click="emit('detail',current.id)">设备详情</button>
           <button v-if="isMeter" :disabled="busy || !!stale" @click="emit('maintain','loops',current.id)">六回路管理</button>
           <button :disabled="busy || !!stale" @click="emit('maintain','locations',current.id)">安装位置</button>
-          <button :disabled="busy || !!stale" @click="historyLoop=1;history=historyKeys[0]">历史数据</button>
+          <button :disabled="busy || !!stale" @click="history=true">历史数据</button>
         </template>
         <span class="spacer"></span><small>共 {{filtered.length}} 条</small>
         <select v-model.number="size" aria-label="每页档案数"><option v-for="n in [6,10,20,50]" :key="n" :value="n">{{n}} 条/页</option></select>
