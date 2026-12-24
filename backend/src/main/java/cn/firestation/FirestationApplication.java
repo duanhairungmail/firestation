@@ -30,6 +30,17 @@ public class FirestationApplication {
     }
 
     public static void main(String[] args) {
-        SpringApplication.run(FirestationApplication.class, args);
+        var context = SpringApplication.run(FirestationApplication.class, args);
+        // 仅本机托管入口提供专用管道。停站或管理进程退出时关闭应用，不增加 HTTP 停机接口。
+        if (Boolean.getBoolean("firestation.managed")) {
+            Thread.ofPlatform().daemon().name("station-supervisor").start(() -> {
+                try {
+                    System.in.transferTo(java.io.OutputStream.nullOutputStream());
+                } catch (java.io.IOException ignored) {
+                    // 管道异常断开同样表示失去托管。
+                }
+                context.close();
+            });
+        }
     }
 }

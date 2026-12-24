@@ -32,6 +32,7 @@ node_modules/
 !/backend/tests/integration.py
 !/backend/tests/network.py
 !/backend/tests/production.py
+!/backend/tests/windows_service.py
 !/backend/tests/production-ui.mjs
 !/backend/tests/simulation.py
 !/backend/tests/connected.py

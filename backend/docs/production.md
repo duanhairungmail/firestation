@@ -8,7 +8,40 @@
 
 先按[后端构建说明](../README.md#在本机复现)生成 JAR。下面用 N001 双模块举例。站号须以大写字母开头，最多 8 个大写字母或数字。安装模式 S 只接极早期，C 只接剩余电流，SC 同时支持两种。请用实际站号和安装模式替换示例。
 
-在项目根目录运行一次生成器。最后一个参数必须是新目录，命令不会连接数据库。
+### Windows 独立常驻站
+
+适合本机单用户值守。站端与独立 MySQL 在该用户登录后运行，锁屏不影响运行。注销会结束用户进程。无人登录也必须持续运行的场所需另行部署系统服务。已安装常驻站可直接进入第 2 节。
+
+首次安装需要 Python 3.13 及以上、Java 21、已构建的 JAR，以及 PATH 上同一目录中的 MySQL 8.0 服务端和客户端。本机验证使用 Python 3.14、MySQL 8.0.42。在项目根目录执行，按实际位置修改 JDK 路径。
+
+```powershell
+python.exe -B -X utf8 backend/tools/windows_station.py install N001 SC --java-home 'E:\IntelliJ IDEA 2024.3.6\jbr'
+.\正式站端.cmd
+.\backend\tools\station_autostart.ps1
+```
+
+安装器只在新目录生成数据，拒绝覆盖已有安装或使用已占用端口。首次初始化仅开独立共享内存通道，在开启 TCP 前设置随机口令，按表授权并核对空库。运行账号 `station_prod_n001` 不负责建表或停库。独立实例只监听 `127.0.0.1:23306`，HTTP 默认监听 `127.0.0.1:18080`。可在安装时用 `--port`、`--http-port` 指定其他端口。自定义 HTTP 端口时，客户端设置同值的 `FIRE_HTTP_PORT`。原有 MySQL80 保持独立。
+
+常驻目录为 `%LOCALAPPDATA%\Firestation\production`。管理程序和 JAR 都是安装时的独立副本，清理或重建项目不会更换运行版本。
+
+| 文件或目录 | 用途 |
+| --- | --- |
+| `instance.json`、`station.properties` | 前者记录安装身份、可执行文件路径和托管端口。后者设置 MQTT 端口、计时、型号与采集状态。托管的数据库端口以安装值为准 |
+| `data\`、`install.sql` | 持久化站库与安装用建表脚本。不要在已有库上重放脚本 |
+| `credentials.dpapi` | Windows 当前用户加密保管的数据库、站端管理员和 MQTT 口令。请保护该 Windows 账户，避免多人共用 |
+| `supervisor.log`、`mysql.log`、`java.log`、`logs\` | 查看后台启停、数据库、Java 启动与站端运行情况 |
+
+**日常操作**　打开[正式站管理.cmd](../../正式站管理.cmd)，按 1 查看状态，2 启动，3 重启，4 停止，5 仅在本机终端显示 admin 口令。停站后可按 6 修改 admin 口令，按 7 设置本站连接 Broker 的口令，随后按 2 启动。停止时先关闭站端，再正常关闭专用数据库。后台管理进程在运行期间会尝试恢复退出的 Java 或 MySQL 进程。配置校验失败时检查日志，修复后手动启动。不要重复安装。
+
+**登录启动**　注册脚本将 `Firestation-Production.lnk` 写入当前用户启动目录。可按 Win+R 输入 `shell:startup` 查看，将该快捷方式移出启动目录即可取消登录自启。手动停止只影响本次运行。重新启动同一站点会复用管理进程。
+
+**MQTT**　默认预留本机 1883 和账号 `station_n001`，安装器不安装 Broker 也不开放网关网络。空站没有线路时不会订阅，MQTT 显示离线属预期。接线前先单独配置 Broker、账号及下文的主题权限，再用管理菜单 7 配置匹配的站端口令。不要在站点资料中填写密钥。
+
+**备份和更新**　停站后确认 `mysql.log` 记录正常关库，完整备份常驻目录，并按现场要求另做可恢复的数据库备份。加密凭据依赖原 Windows 用户环境，跨机恢复需另行配置凭据。升级前核对结构兼容性，保留旧版 `station.jar`，将通过验证的构建包复制为常驻目录的 `station.jar`，启动后核对站号、模式和历史记录。不要删除 `data` 或用临时库替换。
+
+### 手动部署到指定数据库
+
+自行管理 MySQL 或在麒麟使用 openGauss 时，按本节手工建库。Windows 独立常驻站已完成以下步骤。在项目根目录运行一次生成器。最后一个参数必须是新目录，命令不会连接数据库。
 
 ```powershell
 python -B -X utf8 backend/tools/prepare_station.py mysql N001 SC backend/production
@@ -24,7 +57,7 @@ python -B -X utf8 backend/tools/prepare_station.py mysql N001 SC backend/product
 
 ## 2. 建档停采
 
-保留 `production.acquisition=commissioning`。Windows 设置 JAVA_HOME 指向 JDK 21，运行根目录的 [正式站端.cmd](../../正式站端.cmd)，保持窗口运行，再打开 [程序入口.cmd](../../程序入口.cmd)。正式入口只检查并打开站点。日常运行时可将相同 Java 命令交由本站的服务管理器托管，每站只运行一个实例。
+保留 `production.acquisition=commissioning`。Windows 常驻站启动后直接打开 [程序入口.cmd](../../程序入口.cmd)，也可访问 `http://127.0.0.1:18080/`。手动部署的 Windows 站点需将 JAVA_HOME 指向 JDK 21，运行根目录的 [正式站端.cmd](../../正式站端.cmd) 并保持窗口运行。每站只运行一个实例。
 
 麒麟以 `backend/production` 为工作目录，使用本机已验证的 openGauss 驱动目录替换示例路径。
 
@@ -77,5 +110,7 @@ java -Dloader.path=/opt/firestation/drivers -cp ../target/firestation-0.1.0.jar 
 **回退**　发现错址、异常响应或读数不符时，停止正式站端，改回 `commissioning` 后重启。确认停止下行，按现场流程恢复原主站。保留站库、配置、原始帧和日志。历史样本不会因重启自动恢复在线。新增或改线也按此流程先停采，再建档。严禁在现场 Broker 上运行模拟网关。
 
 ## 4. 软件验证
+
+Windows 设置 JAVA_HOME 指向 Java 21，在 backend 目录执行 `python.exe -B -X utf8 tests/windows_service.py`。测试使用临时用户目录、随机端口和独立实例，覆盖冲突保护、重复安装、加密口令更新、单实例、登录、数据库进程退出恢复、同库重启及正常停库。测试不注册登录启动项。
 
 在 backend 目录、Java 21 和已构建 JAR 环境下执行 `python -B -X utf8 tests/production.py`，需要 MySQL 工具、Node、前端依赖及 Chrome。测试使用临时 MySQL、随机本机端口和固定 RTU 响应，核对正式身份、空站建档、错误配置、上行诊断、四种只读请求、历史保留和回退。测试不会连接现场设备。openGauss 脚本生成检查与实际麒麟部署验收分开记录。
