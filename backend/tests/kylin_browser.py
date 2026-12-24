@@ -54,9 +54,13 @@ def capture(ws, port, mode):
 
     call('Emulation.setDeviceMetricsOverride', width=1440, height=900, deviceScaleFactor=1, mobile=False)
     call('Page.navigate', url=f'http://127.0.0.1:{port}/')
+    wait_for(lambda: evaluate("!!document.querySelector('[data-id]')"))
+    assert evaluate("!document.querySelector('#login')")
+    evaluate("document.querySelector('#sign-in').click()")
     wait_for(lambda: evaluate("!!document.querySelector('#pass')"))
     evaluate("const field=document.querySelector('#pass'); field.value=" + json.dumps(ADMIN) +
              "; field.dispatchEvent(new Event('input', {bubbles:true}));document.querySelector('#login button').click()")
+    wait_for(lambda: evaluate("!!document.querySelector('#logout')"))
     for module, device in [('smoke', 'S-A'), ('current', 'C-A')]:
         if mode != 'sc' and mode != device[0].lower():
             continue

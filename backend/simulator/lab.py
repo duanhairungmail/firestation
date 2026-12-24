@@ -1,5 +1,6 @@
 """阶段 01～03 共用的本地临时 MySQL、JAR 进程和只读 HTTP 探针。"""
 import contextlib
+import hashlib
 import http.client
 import json
 import os
@@ -16,6 +17,25 @@ TARGET = ROOT / 'target'
 HOST = '127.0.0.1'
 JAVA = Path(os.environ['JAVA_HOME']) / 'bin' / 'java'
 ADMIN = secrets.token_hex(18)
+ROLE_PASSWORDS = {role: secrets.token_hex(10) for role in ('oper', 'audit')}
+
+
+def print_roles():
+    for account, password in ROLE_PASSWORDS.items():
+        print(f'账号 {account}  临时口令 {password}', flush=True)
+
+
+def role_fixtures():
+    # 各次启动独立生成口令，仅向临时站库写入加盐后的验证值。
+    sql = []
+    for role, name in [('oper', '操作员'), ('audit', '审计员')]:
+        salt = secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac('sha256', ROLE_PASSWORDS[role].encode(), salt, 600000)
+        sql.append(f"INSERT INTO station_user VALUES ('{role}','{name}','{role}',"
+                   f"'{salt.hex()}','{digest.hex()}','{secrets.token_hex(16)}');")
+    return '\n'.join(sql)
+
+
 DB_SECRET = secrets.token_hex(18)
 APP_SECRETS = {mode: secrets.token_hex(18) for mode in ('sc', 's', 'c')}
 
@@ -43,7 +63,7 @@ def _runtime_grants(secrets_by_mode, *, opengauss=False):
                       'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile',
                       'alarm_reference', 'alarm_rule', 'alarm_template', 'alarm_snapshot',
                       'peripheral_state', 'peripheral_sample', 'meter_alarm', 'io_link', 'peripheral_issue',
-                      'station_settings', 'station_log', 'floor_area', 'floor_plan', 'floor_mark')
+                      'station_settings', 'station_log', 'station_user', 'floor_area', 'floor_plan', 'floor_mark')
     grants = []
     for mode, secret in secrets_by_mode.items():
         user = f"station_{mode}" if opengauss else f"'station_{mode}'@'localhost'"
@@ -62,6 +82,8 @@ def _runtime_grants(secrets_by_mode, *, opengauss=False):
                 rights = 'SELECT, UPDATE (latest_seq,low_count,interrupted,active_id,smoke_view,current_view,revision)'
             if table == 'floor_state':
                 rights += ', UPDATE (revision)'
+            if table == 'station_user':
+                rights += ', UPDATE (display_name,role_code,salt_hex,verifier,revision), DELETE'
             if table == 'floor_area':
                 rights += ', UPDATE (parent_id,area_name), DELETE'
             if table == 'floor_plan':
@@ -152,7 +174,8 @@ def mysql(*, allow_restart=False):
                                 ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql',
                                  'db/05-station-profile.sql', 'db/06-network.sql', 'db/07-loop-profile.sql',
                                  'db/08-alarm-config.sql', 'db/09-peripherals.sql', 'db/10-maintenance.sql',
-                                 'db/11-floor.sql', 'db/mysql/11-image.sql'))
+                                 'db/11-floor.sql', 'db/mysql/11-image.sql', 'db/12-users.sql'))
+                ddl += '\n' + role_fixtures()
                 for mode in ('sc', 's', 'c'):
                     db = 'firestation_sim_' + mode
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)
@@ -164,7 +187,7 @@ def mysql(*, allow_restart=False):
                     rights = sql('SHOW GRANTS;', user='station_' + mode, password=secret).stdout
                     assert all((' ON *.* ' in line and line.startswith('GRANT USAGE ')) or
                                (f'ON `firestation_sim_{mode}`.' in line and
-                                ('DELETE' not in line or any(f'.`{t}` TO ' in line for t in ('device','device_loop','gateway','bus','floor_area','floor_plan','floor_mark'))) and
+                                ('DELETE' not in line or any(f'.`{t}` TO ' in line for t in ('device','device_loop','gateway','bus','floor_area','floor_plan','floor_mark','station_user'))) and
                                 not any(p in line for p in (' ALL ', 'CREATE', 'SHUTDOWN', 'DROP', 'GRANT OPTION')))
                                for line in rights.splitlines()), rights
                 # 仅阶段 02 的断库用例拿到临时实例的生命周期操作。重启沿用数据目录，

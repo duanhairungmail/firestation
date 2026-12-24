@@ -5,7 +5,7 @@ import {csvRows,downloadParts} from './csv'
 import PeripheralRef from './PeripheralRef.vue'
 import {names,status,type Peripheral,type Meter,type Batch,type PowerAlarm} from './peripherals'
 
-const props=defineProps<{items:Peripheral[],module:Module,initial:Meter,now:number}>()
+const props=defineProps<{operator?:boolean,items:Peripheral[],module:Module,initial:Meter,now:number}>()
 const emit=defineEmits<{back:[],refresh:[]}>()
 const type=ref(props.initial)
 const meter=computed(()=>props.items.find(p=>p.type===type.value))
@@ -116,7 +116,7 @@ watch([type,alarms],()=>{report.value=undefined;focus.value=undefined;query()},{
   <div class="bar">
     <button v-for="k in (['ac','dc'] as const)" :key="k" :disabled="busy||exporting" :class="{active:type===k}" @click="type=k">{{names[k]}}电表</button>
     <b>{{meter?.model}} · {{meter?.deviceId}}</b><span class="spacer"></span>
-    <PeripheralRef v-if="meter" :item="meter" :module="module" @refresh="emit('refresh')"/>
+    <PeripheralRef v-if="meter&&!operator" :item="meter" :module="module" @refresh="emit('refresh')"/>
     <button @click="emit('back')">返回</button>
   </div>
   <section v-if="meter?.view==='bound'" class="panel latest">
@@ -133,7 +133,7 @@ watch([type,alarms],()=>{report.value=undefined;focus.value=undefined;query()},{
       </div>
     </div>
   </section>
-  <p v-else class="warning">{{meter?'本模块未引用该表，可在右上方选择共享表。历史仍可查询。':'正在读取共享档案…'}}</p>
+  <p v-else class="warning">{{meter?(operator?'本模块未引用该表，历史仍可查询。':'本模块未引用该表，可在右上方选择共享表。历史仍可查询。'):'正在读取共享档案…'}}</p>
   <small>模拟规则 SIM-U32-1 · 双字按高字在前换算，现场编码待核。{{type==='ac'?'交流表不支持尖峰平谷。':'直流表不支持正反向电能、功率因数和频率。'}}</small>
   <div class="bar">
     <button :class="{active:!alarms}" :disabled="busy||exporting" @click="alarms=false">数据报表</button>

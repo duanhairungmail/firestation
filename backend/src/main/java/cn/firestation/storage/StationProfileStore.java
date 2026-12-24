@@ -66,7 +66,7 @@ public final class StationProfileStore {
         try (var c = store.operationsConnection(); var p = c.prepareStatement("""
                 INSERT INTO station_profile (station_id,revision,display_name,station_code,address,
                     platform_server,platform_mqtt,platform_user,updated_at,updated_by,request_id)
-                VALUES (?,?,?,?,?,?,?,?,?,'admin',?)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 """)) {
             p.setString(1, stationId);
             p.setLong(2, revision + 1);
@@ -77,13 +77,14 @@ public final class StationProfileStore {
             p.setString(7, fields.mqtt());
             p.setString(8, fields.user());
             p.setLong(9, now);
-            p.setString(10, trace);
+            p.setString(10, StationActor.current());
+            p.setString(11, trace);
             p.executeUpdate();
         } catch (SQLException error) {
             if (error.getErrorCode() == 1062 || "23505".equals(error.getSQLState())) throw conflict();
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "无法确认保存结果，请重新读取站点档案后核对");
         }
-        var saved = new Profile(stationId, revision + 1, fields, now, "admin");
+        var saved = new Profile(stationId, revision + 1, fields, now, StationActor.current());
         publish(saved);
         return saved;
     }

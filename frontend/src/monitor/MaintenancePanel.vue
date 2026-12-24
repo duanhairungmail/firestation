@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { message, pageOptions, refreshOptions, request, time, type Display, type Station } from './api'
 
 const props=defineProps<{station:Station,mode:'settings'|'maintenance'}>()
-const emit=defineEmits<{display:[Display], navigate:['maintenance'|'audit']}>()
+const emit=defineEmits<{display:[Display], navigate:['maintenance'|'audit'|'users']}>()
 const categories={measurements:'测量批次',alarms:'告警事件',logs:'运行与操作日志'}
 type Key=keyof typeof categories
 type Policy=Record<Key,number>
@@ -119,6 +119,7 @@ run('read')
       <div class="bar"><h3>数据保留</h3>
         <small v-for="k in keys" :key="k">{{categories[k]}} {{policy[k]}} 个月</small>
         <span class="spacer"></span>
+        <button @click="emit('navigate','users')">用户管理</button>
         <button @click="emit('navigate','maintenance')">查看数据维护</button>
         <button @click="emit('navigate','audit')">查看日志</button>
       </div>

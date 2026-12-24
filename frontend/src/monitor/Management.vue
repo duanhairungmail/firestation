@@ -5,6 +5,7 @@ import PowerPanel from './PowerPanel.vue'
 import ContactPanel from './ContactPanel.vue'
 import type {Link, Meter, Peripheral} from './peripherals'
 import ProfilePanel from './ProfilePanel.vue'
+import UserPanel from './UserPanel.vue'
 import MaintenancePanel from './MaintenancePanel.vue'
 import LogPanel from './LogPanel.vue'
 import type {Display} from './api'
@@ -19,16 +20,17 @@ import type {ReferenceState} from './alarmConfig'
 
 const titles = {
   site:'站点信息', gateways:'网关管理', buses:'通信线路', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
-  parameters:'设备参数设置', config:'告警配置', io:'干接点管理', settings:'系统设置', audit:'日志查询', maintenance:'数据维护',
+  parameters:'设备参数设置', config:'告警配置', io:'干接点管理', settings:'系统设置', users:'用户管理', audit:'日志查询', maintenance:'数据维护',
   alarms:'告警记录', alarmStats:'设备告警统计', stats:'设备统计', power:'电源管理',
 }
 export type Section = keyof typeof titles
 const props = defineProps<{
-  floorView?:FloorView, events:(id:string)=>Alarm[],
+  account:string, floorView?:FloorView, events:(id:string)=>Alarm[],
   powerType:Meter, peripherals:Peripheral[], links:Link[],
   initial: Section, station: Station, references:ReferenceState, module: Module, device?: Latest, loop: number, error: string, state:(id:string)=>string
 }>()
 const emit = defineEmits<{mapDetail:[string,number,FloorView], refreshPeripherals:[], close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?], display:[Display]}>()
+const users=ref<InstanceType<typeof UserPanel>>()
 const maintenancePanel=ref<InstanceType<typeof MaintenancePanel>>()
 const profilePanel = ref<InstanceType<typeof ProfilePanel>>()
 const alarmPanel=ref<InstanceType<typeof AlarmConfigPanel>>()
@@ -48,6 +50,7 @@ function openParameters(deviceId?:string) {
   tab.value='parameters'
 }
 function canLeave() {
+  if (users.value?.canLeave()===false) return false
   if (floorPanel.value?.canLeave()===false) return false
   if (maintenancePanel.value?.canLeave()===false) return false
   if (alarmPanel.value?.canLeave()===false) return false
@@ -95,12 +98,12 @@ const preview = computed(() => pending.value[tab.value])
 </script>
 
 <template>
-<dialog ref="dialog" class="management" :class="{'map-dialog':tab==='map','network-dialog':networkTab||installationTab||['parameters','config','io','power','settings','audit','maintenance'].includes(tab)}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
+<dialog ref="dialog" class="management" :class="{'map-dialog':tab==='map','network-dialog':networkTab||installationTab||['parameters','config','io','power','settings','users','audit','maintenance'].includes(tab)}" aria-labelledby="section-title" @cancel.prevent="close" @close="emit('close')">
   <div class="bar">
     <h2 id="section-title">{{titles[tab]}}</h2>
     <span v-if="preview" class="pending">暂未开放</span>
     <span v-else-if="tab==='map'" class="blue">区域管理 · 设备定位</span>
-    <span v-else-if="tab==='settings'||tab==='maintenance'||tab==='audit'" class="blue">全站共用 · UTC+8</span>
+    <span v-else-if="tab==='settings'||tab==='users'||tab==='maintenance'||tab==='audit'" class="blue">全站共用 · UTC+8</span>
     <span v-else-if="tab==='io'||tab==='power'" class="blue">模拟专线 · 只读采集</span>
     <span v-else-if="tab==='config'" class="blue">站端配置 · {{enabled?'模拟联调':'仅配置与预览'}}</span>
     <span v-else-if="tab==='parameters'" class="blue">模拟站 · 设备读写</span>
@@ -122,6 +125,7 @@ const preview = computed(() => pending.value[tab.value])
         :initial-id="targetId" :view="initial==='map'?floorView:undefined" @detail="(id,n,v)=>emit('mapDetail',id,n,v)"/>
       <MaintenancePanel v-else-if="tab==='settings'||tab==='maintenance'" ref="maintenancePanel" :station="station"
         :mode="tab" @display="emit('display',$event)" @navigate="select"/>
+      <UserPanel v-else-if="tab==='users'" ref="users" :account="account"/>
       <LogPanel v-else-if="tab==='audit'" :station-id="station.stationId"/>
       <PowerPanel v-else-if="tab==='power'" :items="peripherals" :module="module" :initial="powerType"
         :now="station.serverTime" @refresh="emit('refreshPeripherals')" @back="close"/>

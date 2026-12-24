@@ -12,7 +12,7 @@ export function primary(d: Latest, no: number, metric='totalLeakage') {
 }
 
 // 卡片和大图共享样本。每台电流设备只补查展示中的一路，回路和指标都参与缓存键。
-export function useTrends(source:()=>Latest[], targetFor:(d:Latest)=>Target|undefined, focus:()=>Latest|undefined, minutes:()=>number) {
+export function useTrends(source:()=>Latest[], targetFor:(d:Latest)=>Target|undefined, focus:()=>Latest|undefined, minutes:()=>number, liveOnly=false) {
   const series = reactive(new Map<string,Series>())
   const pending = new Map<string,AbortController>()
   // 避免高频站点无限翻页。仅右侧选中设备扩展时窗，其余卡片只需第一批。
@@ -82,7 +82,7 @@ export function useTrends(source:()=>Latest[], targetFor:(d:Latest)=>Target|unde
       const data = series.get(id)
       if (!data) series.set(id,{samples:[],error:''})
       if (data?.samples.at(-1)?.id!==r.sampleId) merge(id,target,[r])
-      if (!data || (!data.error && !pending.has(id) && needsMore(id,data))) {
+      if (!liveOnly && (!data || (!data.error && !pending.has(id) && needsMore(id,data)))) {
         void backfill(id,d.deviceId,target,r.receivedAt)
       }
     }

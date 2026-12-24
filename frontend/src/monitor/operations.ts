@@ -83,7 +83,7 @@ export async function operation<T>(path: string, signal?: AbortSignal, body?: ob
 }
 
 // 站级告警独立于当前模块、设备分页和测量历史窗口。只在全部请求完成后替换上次快照。
-export function useOperations(station: Ref<Station>) {
+export function useOperations(station: Ref<Station>, liveOnly=false) {
   const enabled = station.value.simulation && station.value.operationsEnabled === true
   const snapshot = ref<{status: Observation[], active: Alarm[], unconfirmed: number}>()
   const error = ref('')
@@ -107,6 +107,16 @@ export function useOperations(station: Ref<Station>) {
       error.value = '告警更新延迟'
     }, 4500)
     try {
+      if (liveOnly) {
+        const result = await request<NonNullable<typeof snapshot.value>>('live/alerts',signal)
+        if (!devices.every(id=>result.status.some(s=>s.deviceId===id))) throw new Error('设备状态不完整')
+        if (!signal.aborted) {
+          snapshot.value = result
+          ready.value = true
+          error.value = ''
+        }
+        return
+      }
       const [status, stats, page] = await Promise.all([
         operation<Observation[]>('operations/status',signal),
         operation<Totals[]>('alarms/stats',signal),

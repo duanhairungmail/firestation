@@ -94,7 +94,8 @@ def desktop(api, label):
             try:
                 w = Window(ws)
                 w.call('Runtime.enable')
-                w.expect("!!document.querySelector('#pass')")
+                w.expect("!!document.querySelector('[data-id]')")
+                assert w.js("!document.querySelector('#login')")
                 assert 'Electron/' + expected in w.js('navigator.userAgent').split()
                 assert w.js("typeof require==='undefined' && typeof process==='undefined'")
                 def maximized():
@@ -208,8 +209,11 @@ def run_mode(db, mode, indexes, modules):
                     assert all(p['freshSampleId'] is None for p in state['plans'])
                 feed = nullcontext() if restart else live(listener, api, mode, indexes)
                 with feed, desktop(api, label) as w:
+                    w.click('#sign-in')
+                    w.expect("!!document.querySelector('#pass')")
                     w.fill('#pass', ADMIN)
                     w.click('#login button')
+                    w.expect("!!document.querySelector('#logout')")
                     w.expect("!!document.querySelector('[data-id]')")
                     assert w.js("Array.from(document.querySelectorAll('[data-module]'),b=>b.dataset.module)") == modules
                     if not restart:
@@ -224,7 +228,7 @@ def run_mode(db, mode, indexes, modules):
                     for module in modules:
                         check_module(w, mode, module, restart, batches)
                     w.click('#logout')
-                    w.expect("!!document.querySelector('#login')")
+                    w.expect("!!document.querySelector('#sign-in') && !document.querySelector('#login')")
                     assert w.js("fetch('/api/v1/station').then(r=>r.status)") == 401
                     print(label, 'login, modules, profile, logout 401 OK')
 

@@ -38,8 +38,10 @@ async function login(client=page) {
   client.on('request',r=>{
     if (r.method()==='POST' && !r.url().endsWith('/session')) writes.push([r.url(),r.postDataJSON()])
   })
+  await client.click('#sign-in')
   await client.fill('#pass',password)
-  await client.click('#login button')
+  await client.click('#login .enter')
+  await client.waitForSelector('#logout')
   await client.locator('[data-id=S-A] .signal-line .FRESH').waitFor()
 }
 async function desktopWindow() {
@@ -409,7 +411,7 @@ async function check() {
   await visible('[data-stat=S-A]')
   await click('关闭')
   await click('退出登录')
-  await visible('#login')
+  await visible('#sign-in')
   await page.waitForFunction(()=>window.contexts[0].state==='closed')
   await inject({'S-A':{faults:0}})
   page = await desktopWindow()
@@ -442,7 +444,7 @@ async function check() {
   await visible('[data-setting=VERIFIED]')
   await click('关闭')
   await click('退出登录')
-  await visible('#login')
+  await visible('#sign-in')
   assert.deepEqual(errors,[])
   console.log('PASS 告警历史分页、退出释放音频、Electron 第二线路故障测试、确认和恢复，无前端错误')
 }

@@ -35,9 +35,11 @@ try {
   let reportFault=''
   await page.route('**/api/v1/**',async route=>{
     const url=new URL(route.request().url())
+    if(url.pathname==='/api/v1/live/station') return route.fulfill({json:{...station,operationsEnabled:false}})
+    url.pathname=url.pathname.replace('/api/v1/live/devices','/api/v1/devices')
     const [,name,id,action]=url.pathname.split('/api/v1/').at(-1).match(/^([^/]+)(?:\/([^/]+)\/(.+))?$/)
     const headers={'X-Session-Remaining-Ms':'120000'}
-    if(name==='session') return route.fulfill({status:204,headers})
+    if(name==='session') return route.fulfill({status:204,headers:{...headers,'X-Station-Role':'admin','X-Station-Account':'admin'}})
     const d=devices.find(d=>d.deviceId===id)
     let json
     if(name==='station') json=station
@@ -79,8 +81,12 @@ try {
   })
   const click = name=>page.getByRole('button',{name,exact:true}).click()
   await page.goto(server.resolvedUrls.local[0])
+  await page.waitForSelector('[data-id]')
+  assert.equal(await page.locator('#login').count(),0)
+  await page.click('#sign-in')
   await page.fill('#pass','fixture')
-  await page.click('#login button')
+  await page.click('#login .enter')
+  await page.waitForSelector('#logout')
   await page.waitForFunction(()=>document.querySelectorAll('.live .sample-segment').length===2)
   await page.locator('.live .muted[title*="355 个"]').waitFor()
   assert.deepEqual(await page.locator('.live option').allTextContents(),['近 15 分钟','近 30 分钟','近 60 分钟'])
@@ -224,7 +230,9 @@ try {
     }
   }
   await click('退出登录')
-  await page.locator('#login').waitFor()
+  await page.waitForSelector('#sign-in')
+  await page.waitForSelector('[data-id]')
+  assert.equal(await page.locator('#login').count(),0)
   assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage)),[])
   await checkFieldScreen(page,station,devices)
   assert.deepEqual(errors,[])

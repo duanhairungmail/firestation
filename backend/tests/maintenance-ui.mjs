@@ -16,8 +16,10 @@ const click=name=>button(name).click()
 const shot=key=>page.screenshot({path:'target/maintenance-'+key+'.png'})
 const rows=dialog.locator('.log-list tbody tr')
 const login=async()=>{
+  await page.click('#sign-in')
   await page.fill('#pass',password)
-  await page.click('#login button')
+  await page.click('#login .enter')
+  await page.waitForSelector('#logout')
   await page.waitForSelector('#admin-nav')
 }
 try {
@@ -84,7 +86,7 @@ try {
   await rows.first().waitFor()
   await page.route('**/api/v1/logs?*',r=>r.fulfill({status:401,json:{}}),{times:1})
   await click('查询')
-  await page.waitForSelector('#login')
+  await page.waitForSelector('#sign-in')
   assert.equal(await rows.count(),0)
   assert.deepEqual(errors,[])
   console.log('PASS Chrome 首页默认值、预览变更、查询翻页、空集、CSV、503 重试、401 清屏')

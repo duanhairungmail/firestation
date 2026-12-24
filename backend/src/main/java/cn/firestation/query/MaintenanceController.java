@@ -103,7 +103,7 @@ public final class MaintenanceController {
 
     @GetMapping("/logs")
     public MonitorQueryService.Page<Entry> logs(HttpServletRequest request) {
-        String trace = authorize(request,"type","from","to","keyword","cursor","limit");
+        String trace = permit(request,Access.LOG,"type","from","to","keyword","cursor","limit");
         String type = request.getParameter("type"), keyword = request.getParameter("keyword");
         long from = number(request,"from",0), to = number(request,"to",Long.MAX_VALUE);
         int size = limit(request);

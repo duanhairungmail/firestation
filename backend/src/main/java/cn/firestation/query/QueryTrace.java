@@ -55,7 +55,7 @@ public final class QueryTrace extends OncePerRequestFilter {
             log.info("API requestTraceId={} method={} route={} status={} elapsedUs={}", trace,
                     request.getMethod(), request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE),
                     status, (System.nanoTime() - start) / 1000);
-            if (!reading || status>=500) audit(request,trace,status,reading);
+            if (!reading || status>=500 || status==403) audit(request,trace,status,reading);
         }
     }
 
@@ -64,7 +64,7 @@ public final class QueryTrace extends OncePerRequestFilter {
         if (!(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE) instanceof HandlerMethod handler)) return;
         String method = handler.getMethod().getName();
         boolean success = status>=200 && status<300;
-        if (success && (handler.getBeanType()==MaintenanceController.class || handler.getBeanType()==FloorController.class)) return; // 保存已在同一事务记账
+        if (success && (method.equals("changeUser") || handler.getBeanType()==MaintenanceController.class || handler.getBeanType()==FloorController.class)) return; // 保存已在同一事务记账
         Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         Map<?,?> vars = variables instanceof Map<?,?> map ? map : Map.of();
         String kind = String.valueOf(vars.get("kind"));
@@ -76,7 +76,8 @@ public final class QueryTrace extends OncePerRequestFilter {
             case "alarm-templates" -> "告警模板";
             default -> "档案";
         };
-        String action = reading ? "查询异常" : switch (method) {
+        String action = reading ? (status==403?"权限拒绝":"查询异常") : switch (method) {
+            case "changeUser" -> "用户管理";
             case "login" -> "登录";
             case "partnerRead" -> "第三方读取设备参数";
             case "partnerWrite" -> "第三方设备写入请求";
@@ -110,9 +111,8 @@ public final class QueryTrace extends OncePerRequestFilter {
                 }
             }
         }
-        boolean admin = Boolean.TRUE.equals(request.getAttribute("stationAdmin")) || method.equals("login") && success;
         String actor = Boolean.TRUE.equals(request.getAttribute("partnerAuthenticated")) ? "第三方" :
-                admin ? "admin" : "未认证";
-        maintenance.record(trace,reading ? "运行" : "操作",actor,action,target,status);
+                request.getAttribute("stationActor") instanceof String account ? account : "未认证";
+        maintenance.record(trace,reading && status!=403 ? "运行" : "操作",actor,action,target,status);
     }
 }

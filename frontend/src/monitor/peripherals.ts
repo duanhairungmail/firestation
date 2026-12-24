@@ -31,7 +31,7 @@ export const signalName={alarm:'告警',fault:'故障'}
 export function objectName(l:Link) {return l.deviceId+(l.loop?' / '+l.loop+' 路':' 整机')}
 
 // 首页、设备和管理页共用同一批次。触发手动刷新时废弃旧请求，离线不清除事件和上次值。
-export function usePeripherals(enabled:boolean, module:Ref<Module>) {
+export function usePeripherals(enabled:boolean, module:Ref<Module>, operator=false) {
   const items=ref<Peripheral[]>([])
   const error=ref('')
   const links=ref<Link[]>([])
@@ -48,7 +48,7 @@ export function usePeripherals(enabled:boolean, module:Ref<Module>) {
     const start=performance.now()
     try {
       // 站端在同一只读事务中获取线圈读回和绑定，页面不拼接两次快照。
-      const all=await request<Peripheral[]>('peripherals?module='+module.value,signal)
+      const all=await request<Peripheral[]>(operator?'operator/meters':'peripherals?module='+module.value,signal)
       if(signal.aborted) return
       expiry.splice(0).forEach(clearTimeout)
       items.value=all

@@ -14,7 +14,7 @@ from unittest.mock import patch
 from broker import broker
 from devices import DeviceRunner
 from gateway import Gateway, TraceRecorder
-from lab import ADMIN, ROOT, TARGET, app, mysql, wait_for
+from lab import print_roles, ADMIN, ROOT, TARGET, app, mysql, wait_for
 from launcher import open_clients, operations_port, operations_slot
 
 
@@ -354,6 +354,7 @@ def main(publish=None):
             from panel import Panel, tk
             with station(db, port) as api:
                 print(f"临时模拟站 http://127.0.0.1:{api.port}/  admin 临时口令 {ADMIN}", flush=True)
+                print_roles()
                 print("关闭模拟器面板将停止站端并释放临时库。", flush=True)
                 root = tk.Tk()
                 Panel(root, runner, gw)

@@ -85,7 +85,7 @@ def prepare(query):
     print(query("SELECT version(); SHOW sql_compatibility; SHOW server_encoding", 'postgres'))
     files = ['opengauss/02.sql', '02-seed.sql', '04-simulation.sql', '05-station-profile.sql',
              '06-network.sql', '07-loop-profile.sql', '08-alarm-config.sql', '09-peripherals.sql',
-             '10-maintenance.sql', '11-floor.sql', 'opengauss/11-image.sql']
+             '10-maintenance.sql', '11-floor.sql', 'opengauss/11-image.sql', '12-users.sql']
     ddl = '\n'.join((ROOT / 'db' / name).read_text(encoding='utf8') for name in files)
     fixture = secret()
     # 夹具需 ALTER 权限注入约束，独立于三个站端账号。
@@ -101,9 +101,9 @@ def prepare(query):
               'REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO fixture, station_' + mode +
               '; GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO fixture;\n' +
               _runtime_grants({mode: APP_SECRETS[mode]}, opengauss=True), name)
-        assert query("SELECT count(*) FROM pg_tables WHERE schemaname='public'", name) == '31'
+        assert query("SELECT count(*) FROM pg_tables WHERE schemaname='public'", name) == '32'
         assert query('SELECT station_id FROM station', name) == 'K-' + mode.upper()
-        print(name, '31 tables OK')
+        print(name, '32 tables OK')
     for mode in APP_SECRETS:
         name = 'firestation_sim_' + mode
         assert query(f"""SELECT has_table_privilege('station_{mode}','sample_batch','INSERT'),

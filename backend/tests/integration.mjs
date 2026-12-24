@@ -27,9 +27,15 @@ const resources = windowPage => windowPage.evaluate(() => ({
   scripts: Array.from(document.querySelectorAll('script[type=module][src]'), el => el.src),
   styles: Array.from(document.querySelectorAll('link[rel=stylesheet]'), el => el.href),
 }))
+async function publicHome(client=page) {
+  await client.waitForSelector('#sign-in')
+  await client.waitForSelector('[data-id]')
+  assert.equal(await client.locator('#login,#logout,#records,dialog.management').count(),0)
+}
 async function login(secret) {
+  if (!await page.locator('#login').isVisible()) await page.click('#sign-in')
   await page.fill('#pass', secret)
-  await click('登录')
+  await page.click('#login .enter')
 }
 async function checkProfile(content) {
   const endpoint = base+'/api/v1/station/profile'
@@ -261,12 +267,13 @@ async function check() {
   assert.equal(page.url(),base+'/')
   const assets = await resources(page)
   assert.ok(assets.scripts.length && assets.styles.length)
-  assert.equal(await page.locator('main').count(),0)
+  await publicHome()
   if (mode === 'sc') {
     await login('wrong')
     await page.getByText(/口令错误/).waitFor()
   }
   await login(password)
+  await page.waitForSelector('#logout')
   await page.locator('[data-id]').waitFor()
   if (mode === 'live') {
     await page.waitForSelector('.FRESH')
@@ -304,9 +311,9 @@ async function check() {
     await click('查询')
     await page.getByText('该时段无匹配样本').waitFor()
     await page.evaluate(()=>new BroadcastChannel('station-session').postMessage('logout'))
-    await page.waitForSelector('#login')
+    await publicHome()
     assert.equal(await page.locator('#records').count(),0)
-    console.log('在采自动刷新、读库失败提示、撤销有效、恢复、空窗和跨页清屏通过')
+    console.log('在采自动刷新、读库失败提示、撤销有效、恢复、空窗和跨页退出返回监测通过')
     return
   }
   if (mode !== 'sc') {
@@ -314,9 +321,8 @@ async function check() {
     assert.equal(await page.locator('[data-module]').count(),1)
     assert.equal(await page.locator('[data-module]').getAttribute('data-module'),module)
     assert.equal(await page.locator('.UNKNOWN').count(),2)
-    await page.locator('#login').waitFor()
-    assert.equal(await page.locator('main').count(),0)
-    console.log(mode,'单模块、缺测和绝对会话到期清屏通过')
+    await publicHome()
+    console.log(mode,'单模块、缺测和会话到期返回监测通过')
     return
   }
   assert.equal(await page.locator('.FRESH').count(),0)
@@ -456,7 +462,7 @@ async function check() {
   const done = page.waitForResponse(r => r.request().method()==='DELETE')
   await click('退出登录')
   assert.equal((await done).status(),204)
-  await page.waitForSelector('#login')
+  await publicHome()
   assert.equal((await page.request.get(base+'/api/v1/station')).status(),401)
   assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage)),[])
   console.log('双模块登录、筛选、零值、负温度、分页、CSV、原帧、回路、状态字和退出通过')
@@ -468,9 +474,12 @@ async function check() {
   })
   try {
     const desktop = await app.firstWindow()
+    await publicHome(desktop)
+    await desktop.click('#sign-in')
     await desktop.fill('#pass',password)
     assert.deepEqual(await resources(desktop),assets)
-    await desktop.click('#login button')
+    await desktop.click('#login .enter')
+    await desktop.waitForSelector('#logout')
     await desktop.waitForSelector('[data-id="S-A"]')
     assert.equal(await desktop.innerText('.summary .site strong'),'北区变电站二期')
     assert.equal(desktop.url(),base+'/')

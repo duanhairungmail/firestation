@@ -1,3 +1,10 @@
+export const roles = {admin:'管理员',oper:'操作员',audit:'审计员'} as const
+export type Role = keyof typeof roles
+export interface Identity {account:string,role:Role}
+export interface Workspace {
+  name:string, stationId:string, serverTime:number, modules:Module[], devices:Pick<Device,'deviceId'|'name'|'module'>[],
+  operationsEnabled:boolean, peripheralsEnabled:boolean, plans:Pick<Station['plans'][number],'deviceId'|'module'|'block'|'loops'>[]
+}
 export type Module = 'smoke' | 'current'
 export interface Display { refreshSeconds: number, smokeSize: number, currentSize: number, view: 'cards'|'list' }
 export const pageOptions = [2,4,6,8,16]
@@ -118,7 +125,6 @@ function expire() {
   clearSession()
   window.dispatchEvent(new Event('station-expired'))
 }
-channel.onmessage = expire
 document.addEventListener('visibilitychange', () => {
   if (performance.now() >= deadline) expire()
 })
@@ -134,12 +140,14 @@ export async function request<T>(path: string, signal?: AbortSignal, method = 'G
   // 只有登录返回 204 并替换会话，告警确认和设备控制均返回业务数据。
   const login = method === 'POST' && path === 'session'
   const logout = method === 'DELETE' && path === 'session'
+  // 只读屏显即使在其他窗口已登录也不带会话，且绝不更改登录截止时间。
+  const live = path.startsWith('live/') && method==='GET'
   const start = performance.now()
   const timeout = AbortSignal.timeout(10000)
   const combined = AbortSignal.any([lifetime.signal, timeout, ...(signal ? [signal] : [])])
   try {
     const res = await fetch('/api/v1/' + path, {
-      signal: combined, method, credentials: 'same-origin', cache: 'no-store',
+      signal: combined, method, credentials: live ? 'omit' : 'same-origin', cache: 'no-store',
       headers: {
         ...(body ? {'Content-Type': body instanceof File ? body.type : 'application/json'} : {}),
         ...(networkRevision === undefined ? {} : {'X-Network-Revision': String(networkRevision)}),
@@ -148,7 +156,7 @@ export async function request<T>(path: string, signal?: AbortSignal, method = 'G
     const data = res.status === 204 ? undefined : await res.json().catch(() => undefined)
     combined.throwIfAborted()
     if (res.status === 401) {
-      if (!login && !logout) expire()
+      if (!login && !logout && !live) expire()
       if (logout) return undefined as T
       throw new Error(login ? '账号或口令错误，连续失败后请等待 30 秒再试' : '请重新登录')
     }
@@ -158,6 +166,7 @@ export async function request<T>(path: string, signal?: AbortSignal, method = 'G
     }
     if (logout) return undefined as T
     if ((login && res.status !== 204) || (!login && !data)) throw new Error('站端响应格式异常')
+    if (live) return data
     const end = start + Number(res.headers.get('X-Session-Remaining-Ms'))
     deadline = login ? end : Math.min(deadline, end)
     if (!(deadline > performance.now())) {
@@ -166,7 +175,12 @@ export async function request<T>(path: string, signal?: AbortSignal, method = 'G
     }
     clearTimeout(expiryTimer)
     expiryTimer = window.setTimeout(expire, deadline - performance.now())
-    if (login) channel.postMessage('relogin')
+    if (login) {
+      channel.postMessage('relogin')
+      const role=res.headers.get('X-Station-Role'), account=res.headers.get('X-Station-Account')
+      if (!role || !Object.hasOwn(roles,role) || !account) throw new Error('未取得有效登录身份，请检查站端版本')
+      return {account,role} as T
+    }
     return data
   } catch (error) {
     if (timeout.aborted) throw new Error('站端请求超时，请检查连接后重试')

@@ -97,7 +97,7 @@ public final class FloorStore {
                 }
                 var layout = read(c,module,base.revision(),inventory);
                 var audit = apply(c,layout,body,image);
-                MaintenanceStore.append(c,trace,"操作","admin",audit.action(),audit.target(),200);
+                MaintenanceStore.append(c,trace,"操作",StationActor.current(),audit.action(),audit.target(),200);
                 var saved = read(c,module,base.revision()+1,inventory);
                 c.commit();
                 return saved;

@@ -32,8 +32,10 @@ async function login(client) {
     if (!trace || (!res.ok() && res.status()!==409)) errors.push(method+' '+path+' '+res.status())
     if (res.ok() && method!=='GET') writes.push(trace)
   })
+  await client.click('#sign-in')
   await client.fill('#pass',password)
-  await client.click('#login button')
+  await client.click('#login .enter')
+  await client.waitForSelector('#logout')
   await client.waitForSelector('[data-id="S-A"]')
   await client.selectOption('[aria-label=刷新间隔]','1')
 }

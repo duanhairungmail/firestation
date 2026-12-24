@@ -61,9 +61,29 @@ public final class OperationsController {
         return result(trace, page(store.alarms(filter(r, view), size + 1, offset), size, offset));
     }
 
+    @org.springframework.beans.factory.annotation.Value("${simulation.public-monitor:true}")
+    private boolean publicMonitor;
+
+    // 首页只需要活动状态和数量，屏显不返回原帧、历史事件、确认人及变更流水。
+    record LiveAlarm(String alarmId,String deviceId,String module,int loopNo,String type,long firstAt,Long confirmedAt,boolean sound) {}
+    record LiveState(String deviceId,String state,Long lastValidAt) {}
+    @GetMapping("/live/alerts")
+    public Object liveAlerts(HttpServletRequest request) {
+        if (!publicMonitor) throw new ResponseStatusException(UNAUTHORIZED);
+        StationController.parameters(request);
+        var status = runtime.operations().status().stream()
+                .map(s -> new LiveState(s.deviceId(),s.state(),s.lastValidAt())).toList();
+        var totals = store.stats(new Filter(null,null,0,Long.MAX_VALUE,"history"));
+        int expected = Math.toIntExact(totals.stream().mapToLong(OperationStore.Stats::active).sum());
+        var active = store.alarms(new Filter(null,null,0,Long.MAX_VALUE,"active"),expected+1,0).stream()
+                .map(a -> new LiveAlarm(a.alarmId(),a.deviceId(),a.module(),a.loopNo(),a.type(),a.firstAt(),a.confirmedAt(),a.sound())).toList();
+        if (expected!=active.size()) throw new ResponseStatusException(CONFLICT,"告警正在变化，请稍后重试");
+        return Map.of("status",status,"active",active,"unconfirmed",totals.stream().mapToLong(OperationStore.Stats::unconfirmed).sum());
+    }
+
     @GetMapping("/alarms/stats")
     public Object stats(HttpServletRequest r) {
-        String trace = authorize(r, "deviceId", "loopNo", "from", "to");
+        String trace = permit(r, Access.REPORT, "deviceId", "loopNo", "from", "to");
         return result(trace, store.stats(filter(r, "history")));
     }
 
@@ -150,6 +170,7 @@ public final class OperationsController {
         var cause = error instanceof ResponseStatusException ex ? ex : new ResponseStatusException(BAD_REQUEST);
         String code = switch (cause.getStatusCode().value()) {
             case 401 -> "UNAUTHORIZED";
+            case 403 -> "FORBIDDEN";
             case 404 -> "NOT_FOUND";
             case 409 -> "CONFLICT";
             case 503 -> "UNAVAILABLE";

@@ -472,11 +472,11 @@ public final class NetworkStore {
             write(c, """
                     INSERT INTO network_change(revision,station_id,kind,object_id,action_name,display_name,binding_info,
                         enabled,location,manufacturer,model,owner_name,phone,site_address,remarks,sort_no,changed_at,changed_by,request_id)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'admin',?)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,data.revision()+1,data.stationId(),kind.equals("position") || kind.equals("loops") ? "devices" : kind,id,action,name,binding,enabled?1:0,field("location",100,false),
                     field("manufacturer",100,false),field("model",100,false),field("owner",100,false),phone,
                     field("siteAddress",100,false),field("remarks",256,false),body.containsKey("sort")?number("sort",0,999999):0,
-                    System.currentTimeMillis(),trace);
+                    System.currentTimeMillis(),StationActor.current(),trace);
             if (!circuits.isEmpty()) saveLoops(c,data.revision()+1,circuits,previous);
         }
 

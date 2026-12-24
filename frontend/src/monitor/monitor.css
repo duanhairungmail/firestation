@@ -1,5 +1,5 @@
-.online.login-screen{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr;background:radial-gradient(ellipse at 30% 40%,#17436e,#081627 70%)}
-.online.login-screen .gridart{width:80vw;height:65vh;left:0;bottom:0;opacity:.32}
+.online.connection-screen{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr;background:radial-gradient(ellipse at 30% 40%,#17436e,#081627 70%)}
+.online.connection-screen .gridart{width:80vw;height:65vh;left:0;bottom:0;opacity:.32}
 .online #login{margin:auto;width:min(430px,90vw);padding:36px;border:1px solid #335679;border-radius:14px;background:#10243def;box-shadow:0 18px 74px #010c1d66;font-size:16px}
 .online #login label{display:block;color:#bcd2ed;font-size:14px;margin-top:22px}
 .online input[type=datetime-local],.online #login input{background:#0a1c30;border:1px solid #325273;border-radius:6px;padding:9px 12px;width:auto}

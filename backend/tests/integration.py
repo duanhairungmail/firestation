@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from p01 import HOST, REQUESTS, REPLIES, app, mysql, subscribe, exchange, wait_for, packet
-from lab import ADMIN, TARGET, station_archive
+from lab import print_roles, ADMIN, TARGET, station_archive
 from launcher import open_clients, operations_port, station_running
 from scenario import seal
 from peripherals import Peripherals, IO, METER
@@ -186,6 +186,7 @@ def run(serve=False, on_ready=None):
             api.login()
             if serve:
                 print(f'本机临时模拟站 http://{HOST}:{api.port}/  账号 admin  临时口令 {ADMIN}', flush=True)
+                print_roles()
                 print('按 Ctrl+C 停止并释放临时实例。', flush=True)
                 if on_ready:
                     on_ready(api.port)

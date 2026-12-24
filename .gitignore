@@ -39,6 +39,8 @@ node_modules/
 !/backend/tests/partner.py
 !/backend/tests/power-ui.mjs
 !/backend/tests/maintenance.py
+!/backend/tests/roles.py
+!/backend/tests/roles-ui.mjs
 !/backend/tests/floor.py
 !/backend/tests/floor-ui.mjs
 !/backend/tests/kylin.py

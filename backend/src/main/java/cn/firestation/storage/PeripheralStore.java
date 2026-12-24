@@ -247,7 +247,7 @@ public final class PeripheralStore implements PollWriter {
                     r -> r.getObject(1)!=null,kind,id).stream().findFirst()
                     .orElseThrow(() -> new ResponseStatusException(NOT_FOUND,"没有此电表事件"));
             if (!confirmed)
-                write(c,"UPDATE meter_alarm SET confirmed_at=?,confirmed_by='admin' WHERE alarm_id=?",System.currentTimeMillis(),id);
+                write(c,"UPDATE meter_alarm SET confirmed_at=?,confirmed_by=? WHERE alarm_id=?",System.currentTimeMillis(),StationActor.current(),id);
             return rows(c,sql,PeripheralStore::alarm,kind,id).getFirst();
         });
     }

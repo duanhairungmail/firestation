@@ -52,6 +52,18 @@ public final class PeripheralController {
         return store.latest(module(request.getParameter("module")),runtime.status());
     }
 
+    // 电表低压确认只登记站内知悉，不下发复位或修改绑定。
+    private void powerAccess(HttpServletRequest request,String... keys) {
+        permit(request,runtime.supports("smoke") ? Access.REPORT : Access.ADMIN,keys);
+        if (!store.enabled()) throw new ResponseStatusException(NOT_FOUND,"本站未启用模拟外设");
+    }
+
+    @GetMapping("/operator/meters")
+    public List<Latest> operatorMeters(HttpServletRequest request) {
+        powerAccess(request);
+        return store.latest(module("smoke"),runtime.status()).stream().filter(x -> !x.type().equals("io")).toList();
+    }
+
     @GetMapping("/meters/latest")
     public List<Latest> meters(HttpServletRequest request) {
         return summary(request).stream().filter(x -> !x.type().equals("io")).toList();
@@ -85,7 +97,7 @@ public final class PeripheralController {
 
     @GetMapping({"/reports/meters","/meters/alarms/history"})
     public Page history(HttpServletRequest request) {
-        access(request,"type","from","to","order","page","limit","ceiling");
+        powerAccess(request,"type","from","to","order","page","limit","ceiling");
         long from = number(request,"from",0), to = number(request,"to",Long.MAX_VALUE), page = number(request,"page",1);
         String order = Objects.toString(request.getParameter("order"),"desc");
         if (from>=to || page<1 || page>100000000 || !Set.of("asc","desc").contains(order)) throw invalid();
@@ -95,7 +107,7 @@ public final class PeripheralController {
 
     @PostMapping(value="/meters/{type}/alarms/confirm", consumes="application/json")
     public Alarm confirm(HttpServletRequest request, @PathVariable String type,@RequestBody Map<String,Object> body) {
-        access(request);
+        powerAccess(request);
         if (body.size()!=1 || !(body.get("alarmId") instanceof String id) || !id.matches("[a-f0-9-]{36}")) throw invalid();
         return store.confirm(meter(type),id);
     }

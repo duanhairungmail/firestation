@@ -58,7 +58,7 @@ Windows 上旧站可能仍占用默认包。若已在 target 放置通过验证�
 ### 需要持续运行时
 
 1. 准备独立 MySQL 模拟实例。以 W-SC 为例，在 backend 目录启动连接该实例的 mysql 客户端，在同一会话执行下方 SQL。另两个站替换库名。仅对新空库执行一次。运行账号需要模拟库各表的 SELECT，四张运行表的 INSERT，以及 latest_block 的 UPDATE。旧版 01 库保留原样，不自动迁移，另用独立实例准备 02 库。
-2. 在隔离机器上将 FIRE_DB_USER、FIRE_DB_PASSWORD 和 FIRE_ADMIN_PASSWORD 注入后端进程环境。唯一账号为 admin，仓库中没有可核实的基线口令，不设置默认值。若模拟 Broker 需要认证，另设 FIRE_MQTT_USER 和 FIRE_MQTT_PASSWORD。
+2. 在隔离机器上将 FIRE_DB_USER、FIRE_DB_PASSWORD 和 FIRE_ADMIN_PASSWORD 注入后端进程环境。内置管理员账号为 admin，仓库中没有可核实的基线口令，不设置默认值。若模拟 Broker 需要认证，另设 FIRE_MQTT_USER 和 FIRE_MQTT_PASSWORD。
 3. 使用下方 Java 命令启动。未开启 Broker 时可登录查历史。启动独立模拟 Broker 和模拟网关后，待全部订阅成功再发送读请求。退出用 Ctrl+C。
 
 ```sql
@@ -149,9 +149,9 @@ GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.de
 
 ### 阶段 08 统一监测页面
 
-启动后打开 [站端监测页](http://127.0.0.1:18080/)，使用 admin 和本次配置的管理员口令。登录后从站点接口加载模块，按名称或编号筛选设备。列表、详情默认 2 秒刷新，可选 1、2、5、10 或 30 秒。查询失败时保留带时间的旧值并停止刷新。恢复后点“重试”。
+启动后打开 [站端监测页](http://127.0.0.1:18080/)，默认直接显示监测数据，可切换模块或按名称和编号筛选设备。需要操作时再登录。列表、详情默认 2 秒刷新，可选 1、2、5、10 或 30 秒。查询失败时保留带时间的旧值。公共监测页自动重试，管理员页面可点“重试”。
 
-管理员会话最长 20 分钟，可通过 `admin.session-lifetime` 调整。自动刷新不会延长该时限，响应头 `X-Session-Remaining-Ms` 给出剩余时间。登录连续失败 5 次后，本进程暂停接受新登录 30 秒。冷却期间不延长等待，已登录的读取不受影响。
+各角色会话默认最长 20 分钟，可通过 `admin.session-lifetime` 调整。自动刷新不会延长该时限，响应头 `X-Session-Remaining-Ms` 给出剩余时间。登录连续失败 5 次后，本进程暂停接受新登录 30 秒。冷却期间不延长等待，已登录的读取不受影响。
 
 列表和详情的每个区块都带 `remainingMs` 与 `line`。页面从请求发起时保守计时，到期或转入后台后撤销“有效”，保留原值与采集时间，收到新证明后才能恢复。缺少单调计时且墙钟异常时返回 `CLOCK_ANOMALY` 和空年龄。工程量历史先按整批分页、核对原帧与明细，最后按回路和指标裁剪。
 
@@ -162,6 +162,30 @@ GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.de
 ```powershell
 python -X utf8 tests/b08.py
 ```
+
+## 站端账号与权限
+
+站端每进程独占一个站库。内置 admin 由 FIRE_ADMIN_PASSWORD 初始化，用户表不保存此口令。新增用户由管理员在界面维护，登录名为小写字母开头的 1～16 位小写字母、数字、下划线或短横线。个人口令长度为 10～128 个字符，采用独立随机盐和 PBKDF2-HMAC-SHA256 保存验证值。管理接口只返回登录名、姓名、角色和版本。新增、更新和删除与操作日志同事务提交。修改任一用户后，该进程内该用户的旧会话下次请求返回 401。
+
+新临时站由 lab.py 自动建表、授权和生成 oper、audit 各自的随机口令。常驻站库只预置内置管理员。升级前请备份并停站，确认已安装 10-maintenance.sql，执行一次 [12-users.sql](db/12-users.sql)，再给本站运行账号增加下列权限。MySQL 双模块站示例如下，单模块替换库名和账号。openGauss 使用当前库的 public 模式，授权模板见 [lab.py](simulator/lab.py)。
+
+```sql
+GRANT SELECT, INSERT, UPDATE (display_name, role_code, salt_hex, verifier, revision), DELETE
+ON firestation_sim_sc.station_user TO 'station_sc'@'localhost';
+```
+
+| /api/v1 下的接口 | 使用范围 |
+| --- | --- |
+| POST /session、DELETE /session | 登录成功返回 204、会话 Cookie 和 X-Station-Role、X-Station-Account。三角色均可注销 |
+| GET /workspace | 操作员获取站点、模块和设备清单，审计员只获取站号和站名 |
+| GET、POST、PUT、DELETE /users | 管理员查、新增、修改、删除。新增传 account、name、role、password，修改携带 revision，省略 password 保留原口令，删除传 account 和 revision |
+| GET /devices/{id}/history、GET /alarms/stats | 管理员及操作员。统计要求已启用模拟告警 |
+| GET /operator/meters、GET /reports/meters、GET /meters/alarms/history、POST /meters/{type}/alarms/confirm | 管理员及启用极早期模块的操作员，仅限已启用模拟电表的站。电表由双模块共用，确认在站内生效 |
+| GET /logs | 管理员和审计员 |
+
+其余站内配置、原帧、告警确认和设备操作仅限管理员。第三方协议登录独立。临时站和独立站默认开启本机只读监测。无需会话即可通过 `GET /live/station`、`/live/devices`、`/live/devices/{id}/latest` 和联调站的 `/live/alerts` 查看设备实时值、位置和活动告警。服务仍仅监听本机回环地址。显式设置 `--simulation.public-monitor=false` 可关闭公开监测，首页显示关闭提示，可手动登录。
+
+构建后在 backend 执行 `python -B -X utf8 tests/roles.py --ui` 可使用临时 MySQL、站端和 Chrome 验证三角色权限、用户变更、日志和旧会话失效。
 
 ### 阶段 07 站内只读接口
 

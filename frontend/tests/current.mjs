@@ -37,9 +37,13 @@ try {
   }
   await page.route('**/api/v1/**',async route=>{
     const url=new URL(route.request().url()),q=url.searchParams
+    if(url.pathname==='/api/v1/live/station') return route.fulfill({json:station})
+    if(url.pathname==='/api/v1/live/alerts') return route.fulfill({json:{active,unconfirmed:active.length,
+      status:devices.map(d=>({deviceId:d.deviceId,state:d.slaveAddr===2?'OFFLINE':'VALID'}))}})
+    url.pathname=url.pathname.replace('/api/v1/live/devices','/api/v1/devices')
     const path=url.pathname.split('/api/v1/')[1]
     const headers={'X-Session-Remaining-Ms':'300000'}
-    if(path==='session') return route.fulfill({status:204,headers})
+    if(path==='session') return route.fulfill({status:204,headers:{...headers,'X-Station-Role':'admin','X-Station-Account':'admin'}})
     const d=devices.find(d=>path.split('/')[1]===d.deviceId)
     let json
     if(path==='station') json=station
@@ -68,8 +72,14 @@ try {
   })
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   await page.goto(server.resolvedUrls.local[0])
+  await page.waitForSelector('[data-id]')
+  assert.equal(await page.locator('#login').count(),0)
+  await page.locator('.loop-tile.red').first().waitFor()
+  assert.equal(await page.inputValue('[aria-label=趋势回路]'),'3')
+  await page.click('#sign-in')
   await page.fill('#pass','fixture')
-  await page.click('#login button')
+  await page.click('#login .enter')
+  await page.waitForSelector('#logout')
   await page.locator('.loop-tile.red').first().waitFor()
   assert.equal(await page.inputValue('[aria-label=每页台数]'),'6')
   assert.equal(await page.inputValue('[aria-label=趋势回路]'),'3')

@@ -166,8 +166,8 @@ public final class OperationStore {
             var current = find(c, id, true);
             if (current.confirmedAt != null) return current;
             long now = System.currentTimeMillis();
-            update(c, "UPDATE sim_alarm SET confirmed_at=?,confirmed_by='admin' WHERE alarm_id=?", now, id);
-            log(c, id, "CONFIRM", now, "admin", trace, null);
+            update(c, "UPDATE sim_alarm SET confirmed_at=?,confirmed_by=? WHERE alarm_id=?", now, StationActor.current(), id);
+            log(c, id, "CONFIRM", now, StationActor.current(), trace, null);
             return find(c, id, false);
         });
     }
@@ -259,8 +259,8 @@ public final class OperationStore {
     public void begin(String id, String device, String action, String frame) {
         tx(c -> update(c, """
                 INSERT INTO sim_control(request_id,device_id,command_name,actor,started_at,outcome,request_frame)
-                VALUES(?,?,?,'admin',?,'PENDING',?)
-                """, id, device, action, System.currentTimeMillis(), frame));
+                VALUES(?,?,?,?,?,'PENDING',?)
+                """, id, device, action, StationActor.current(), System.currentTimeMillis(), frame));
     }
 
     public Control finish(String id, String outcome, String response) {

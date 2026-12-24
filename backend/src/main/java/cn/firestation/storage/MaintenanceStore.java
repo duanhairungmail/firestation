@@ -84,7 +84,7 @@ public final class MaintenanceStore {
                 boolean retention = !base.policy().equals(p);
                 String summary = retention ? "测量/告警/日志 " + p.measurements()+"/"+p.alarms()+"/"+p.logs()+" 月"
                         : d.refreshSeconds()+" 秒 · "+d.smokeSize()+"/"+d.currentSize()+" 台 · "+(d.view().equals("list")?"台账":"卡片");
-                append(c, trace, "操作", "admin", retention ? "保存保留策略" : "保存系统设置",
+                append(c, trace, "操作", StationActor.current(), retention ? "保存保留策略" : "保存系统设置",
                         "v"+saved.version()+" · "+summary, 200);
                 c.commit();
             } catch (SQLException | RuntimeException e) {
