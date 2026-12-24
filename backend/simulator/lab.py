@@ -251,7 +251,7 @@ def station_archive():
 @contextlib.contextmanager
 def app(db_port, mqtt_port, mode='sc', failure=None, *, extra=(), name=None, period=2000, drivers=None):
     http_port = port()
-    # 仅回归任务使用独立产物，两个正常启动入口仍使用默认站端。
+    # 仅回归任务使用独立产物，告警控制联调使用默认站端。
     checking = os.getenv('FIRE_SIM_CHECK') == '1'
     archive = TARGET / 'firestation-check.jar' if checking else station_archive()
     station_log = TARGET / ('station-check.log' if checking else 'station-test.log')

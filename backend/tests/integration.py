@@ -1,6 +1,5 @@
-"""在回环地址启动临时 MySQL、JAR 和固定帧 MQTT 对端。--serve 用于人工联调。"""
+"""固定帧 MQTT 回归测试及其他专项测试共用的采集夹具。"""
 import json
-import os
 import re
 import select
 import socket
@@ -10,18 +9,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from p01 import HOST, REQUESTS, REPLIES, app, mysql, subscribe, exchange, wait_for, packet
-from lab import print_roles, ADMIN, TARGET, station_archive
-from launcher import open_clients, operations_port, station_running
+from lab import ADMIN
 from scenario import seal
 from peripherals import Peripherals, IO, METER
 
 
-def simulate(listener, stop=None, observed=None):
-    """入口临时站允许重新订阅。仅对已知读块套用样帧，不响应写入和任意寄存器。"""
+def simulate(listener, stop, observed=None):
+    """测试期间允许重新订阅。仅对已知读块套用样帧，不响应写入和任意寄存器。"""
     rack = Peripherals()
     templates = {bytes.fromhex(req)[1:6]: bytes.fromhex(reply)[1:-2]
                  for req, reply in zip(REQUESTS, REPLIES)}
-    while not stop or not stop.is_set():
+    while not stop.is_set():
         if not select.select([listener], [], [], .2)[0]:
             continue
         conn, _ = listener.accept()
@@ -33,7 +31,7 @@ def simulate(listener, stop=None, observed=None):
                     continue
                 conn.sendall(bytes.fromhex('20020000'))
                 topics = set()
-                while not stop or not stop.is_set():
+                while not stop.is_set():
                     if not select.select([conn], [], [], .2)[0]:
                         continue
                     kind, body = packet(conn)
@@ -70,63 +68,6 @@ def simulate(listener, stop=None, observed=None):
             except (EOFError, OSError, AssertionError):
                 # 计划切换会关闭旧连接，继续服务同一临时库。
                 continue
-
-
-def open_client(port):
-    desktop = '--desktop' in sys.argv
-    open_clients(port, desktop=desktop, browser=not desktop)
-
-
-def launch(folder=TARGET):
-    configured = os.environ.get('FIRE_HTTP_PORT')
-    if configured:
-        port = int(configured)
-        if not 1 <= port <= 65535:
-            raise ValueError('FIRE_HTTP_PORT 无效')
-        open_client(port)
-        return
-
-    active = operations_port(folder)
-    if active:
-        print(f'连接告警联调站 http://{HOST}:{active}/ ，请使用联调窗口的临时口令。', flush=True)
-        open_client(active)
-        return
-
-    if os.name != 'nt':
-        run(True, open_client)
-        return
-
-    # 两个 Windows 入口共用一个临时站。启动期间串行检查端口，文件中只记录端口号。
-    import msvcrt
-    TARGET.mkdir(exist_ok=True)
-    with (TARGET / 'launcher.port').open('a+b') as state:
-        def acquire():
-            state.seek(0)
-            try:
-                msvcrt.locking(state.fileno(), msvcrt.LK_NBLCK, 1)
-                return True
-            except PermissionError:
-                return False
-
-        # 首次建库可能超过 Windows 默认文件锁等待时间。
-        wait_for(acquire, timeout=60)
-        previous = state.read().strip()
-        if previous.isdigit() and 0 < int(previous) <= 65535 and station_running(int(previous)):
-            open_client(int(previous))
-            return
-        if station_running(18080):
-            open_client(18080)
-            return
-        if not station_archive().is_file():
-            raise SystemExit('请先在 backend 构建站端 JAR，详见 README.md。')
-
-        def ready(port):
-            state.truncate(0)
-            state.write(str(port).encode('ascii'))
-            state.close()  # 站端就绪即释放锁，另一个入口可直接连接。
-            open_client(port)
-
-        run(True, ready)
 
 
 def browser(api, mode):
@@ -174,23 +115,15 @@ def check_profile(db, port, sql):
         print('站点档案权限、校验、并发、重启、审计与故障恢复通过')
 
 
-def run(serve=False, on_ready=None):
+def run():
     with mysql() as (db, sql), socket.socket() as listener:
         listener.bind((HOST, 0))
         listener.listen()
         listener.settimeout(15)
         port = listener.getsockname()[1]
         # 固定帧逐条核对读请求，意外下行直接终止夹具。
-        with app(db, port, period=3000 if serve else 250, name='integration.log',
-                 extra=['--simulation.peripherals-enabled=true'] if serve else []) as api:
+        with app(db, port, period=250, name='integration.log') as api:
             api.login()
-            if serve:
-                print(f'本机临时模拟站 http://{HOST}:{api.port}/  账号 admin  临时口令 {ADMIN}', flush=True)
-                print_roles()
-                print('按 Ctrl+C 停止并释放临时实例。', flush=True)
-                if on_ready:
-                    on_ready(api.port)
-                return simulate(listener)
             with subscribe(listener, api) as conn:
                 with ThreadPoolExecutor(max_workers=1) as executor:
                     rounds = 0
@@ -217,10 +150,6 @@ def run(serve=False, on_ready=None):
 
 
 if __name__ == '__main__':
-    try:
-        if '--serve' in sys.argv and ('--open' in sys.argv or '--desktop' in sys.argv):
-            launch()
-        else:
-            run('--serve' in sys.argv)
-    except KeyboardInterrupt:
-        print('临时联调结束')
+    if len(sys.argv) != 1:
+        raise SystemExit('此脚本仅执行自动回归，不接受启动参数。')
+    run()

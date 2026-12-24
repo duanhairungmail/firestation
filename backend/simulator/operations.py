@@ -18,6 +18,12 @@ from lab import print_roles, ADMIN, ROOT, TARGET, app, mysql, wait_for
 from launcher import open_clients, operations_port, operations_slot
 
 
+def open_client(port):
+    desktop = '--browser' not in sys.argv
+    browser = '--desktop' not in sys.argv
+    open_clients(port, browser=browser, desktop=desktop)
+
+
 def station(db, port):
     return app(db, port, name='operations.log', period=500, extra=['--simulation.operations-enabled=true', '--simulation.peripherals-enabled=true',
                '--spring.config.additional-location=file:./simulator/two-lines.yml'])
@@ -312,10 +318,6 @@ def check(db, port, runner):
         print("PASS 同库重启、历史流水、再次触发、测试控制后独立状态恢复", flush=True)
 
 
-def open_client(port):
-    open_clients(port, browser='--desktop' not in sys.argv, desktop='--browser' not in sys.argv)
-
-
 def check_ui(api, runner, desktop_port):
     # 测试进程通过匿名管道改变内存设备。站端没有供网页注入异常的接口。
     with subprocess.Popen(['node', ROOT / 'tests/operations-ui.mjs'], stdin=subprocess.PIPE,
@@ -355,7 +357,7 @@ def main(publish=None):
             with station(db, port) as api:
                 print(f"临时模拟站 http://127.0.0.1:{api.port}/  admin 临时口令 {ADMIN}", flush=True)
                 print_roles()
-                print("关闭模拟器面板将停止站端并释放临时库。", flush=True)
+                print("关闭联调面板将停止站端并释放临时库。", flush=True)
                 root = tk.Tk()
                 Panel(root, runner, gw)
                 publish(api.port)

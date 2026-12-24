@@ -47,7 +47,7 @@ async function login(client=page) {
 async function desktopWindow() {
   app = await _electron.launch({
     executablePath:require('electron'),
-    args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'ops-ui-')),fileURLToPath(new URL('../../frontend',import.meta.url))],
+    args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'ops-ui-')),fileURLToPath(new URL('../../frontend',import.meta.url)),'--simulation'],
     env:{...process.env,FIRE_HTTP_PORT:String(desktopPort)}
   })
   const desktop = await app.firstWindow()

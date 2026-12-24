@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, _electron as electron } from 'playwright-core'
 import { preview } from 'vite'
+import { stationUrl } from '../electron/station.cjs'
 
 // 两端共用同一个只读站点，模拟站端晚于大屏启动。真实设备快照由临时站回归。
 const profile = await mkdtemp(join(tmpdir(), 'firestation-qa-'))
@@ -29,6 +30,12 @@ async function checkHome(client,module) {
 let browser, app
 try {
   const home = server.resolvedUrls.local[0]
+  const port = new URL(home).port
+  await assert.rejects(stationUrl(port, false), /无法核验/)
+  for (const invalid of ['0', '65536', '1e3', 'abc', '']) {
+    await assert.rejects(stationUrl(invalid, false), /FIRE_HTTP_PORT/)
+  }
+  await assert.rejects(stationUrl(undefined, true), /FIRE_HTTP_PORT/)
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
   const page = await browser.newPage()
   await page.goto(home+'vue.html#current')
@@ -37,6 +44,13 @@ try {
   online=true
   await checkHome(page,'current')
   assert.equal(page.url(),home+'#current')
+  // 使用本机测试响应验证正式入口，第二个窗口再验证联调分支。
+  await assert.rejects(stationUrl(port, false), /模拟站/)
+  station.simulation = 'false'
+  await assert.rejects(stationUrl(port, false), /运行类型/)
+  station.simulation = false
+  await assert.rejects(stationUrl(port, true), /正式站/)
+  console.log('正式入口拒绝模拟站、异常响应和非法端口，联调入口拒绝正式站')
   app = await electron.launch({
     args: ['--user-data-dir='+profile, '.'],
     env: { ...process.env, FIRE_HTTP_PORT:new URL(home).port },
@@ -63,8 +77,9 @@ try {
     })
     require(${JSON.stringify(join(process.cwd(),'electron/main.cjs'))})
   `)
+  station.simulation = true
   app=await electron.launch({
-    args:['--user-data-dir='+profile,entry],
+    args:['--user-data-dir='+profile,entry,'--simulation'],
     env:{...process.env,FIRE_HTTP_PORT:new URL(home).port},timeout:15000
   })
   const field=await app.firstWindow()

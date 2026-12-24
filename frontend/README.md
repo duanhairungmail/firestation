@@ -18,7 +18,7 @@
 
 ## 启动和测试
 
-在 `frontend` 目录运行。新环境先执行 `npm ci`，首次安装 Electron 需要下载当前平台的运行文件。已安装依赖并构建的 Windows 工作区可以双击根目录的 [网页端入口.cmd](../网页端入口.cmd) 或 [桌面端入口.cmd](../桌面端入口.cmd)。
+在 `frontend` 目录运行。新环境先执行 `npm ci`，首次安装 Electron 需要下载当前平台的运行文件。Windows 正式客户端使用根目录的 [程序入口.cmd](../程序入口.cmd)，连接已部署的本机正式站端。开发和模拟设备测试使用 [告警控制联调.cmd](../告警控制联调.cmd)。[运行要求](../README.md#正式运行)
 
 | 命令 | 用途 |
 | --- | --- |
@@ -26,8 +26,6 @@
 | `npm run check` | 检查 Vue 和 TypeScript 类型 |
 | `npm run build` | 类型检查并生成站端页面到 dist |
 | `npm run preview` | 预览最近一次构建 |
-| `npm start` | 使用 Electron 加载本机 JAR 首页，默认 18080，可设置 FIRE_HTTP_PORT |
-| `npm run desktop` | 与 npm start 相同，启动 Electron 加载站端首页。正式页面随 Maven 构建更新 |
 | `npm test` 或 `npm run test:browser` | 构建正式入口，在本机 Chrome 中使用测试响应检查监测首页，可通过 `BROWSER_CHANNEL` 切换已安装的浏览器通道 |
 | `npm run test:desktop` | 构建正式页面，用 Chrome 与 Electron 验证旧书签跳转、公开监测、重连和按需登录 |
 

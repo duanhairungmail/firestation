@@ -1,19 +1,15 @@
-"""中文设备模拟面板。默认完全离线，指定 --port 才连接独立回环测试 Broker。"""
-import argparse
-from contextlib import nullcontext
+"""告警控制联调面板，复用联调站的内存设备和 MQTT 网关。"""
 from datetime import datetime
 from functools import partial
-from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 
 from current_replay import candidates, setting_word, wave_values
-from devices import DEVICES, LEVELS, LINES, MODES, PROFILES, DeviceRunner, Smoke, request
+from devices import DEVICES, LEVELS, LINES, MODES, Smoke, request
 
 FAULTS = ["气流堵塞", "气流漏气", "风扇故障", "显示屏通信"] + [
     f"系统故障{i}" for i in range(1, 11)] + ["温湿度传感器", "电压故障"]
-TARGET = Path(__file__).resolve().parents[1] / "target"
 
 
 def row(parent):
@@ -29,14 +25,13 @@ def button(box, label, command):
 
 
 class Panel:
-    def __init__(self, root, runner, gateway=None):
+    def __init__(self, root, runner, gateway):
         self.root, self.runner, self.gateway = root, runner, gateway
-        root.title("消防监测站   /   设备模拟器")
+        root.title("消防监测站   /   告警控制联调")
         root.option_add("*Font", ("Microsoft YaHei UI", 10))
         root.configure(bg="#102d49")
         ttk.Style().configure(".", font=("Microsoft YaHei UI", 10))
-        title = "本机 MQTT 模拟网关" if gateway else "离线模拟 · 不连接现场"
-        tk.Label(root, text="设备模拟器     /     " + title, font=("Microsoft YaHei UI", 13, "bold"),
+        tk.Label(root, text="告警控制联调     /     本机 MQTT 模拟网关", font=("Microsoft YaHei UI", 13, "bold"),
                  bg="#102d49", fg="white", anchor="w", padx=18, pady=10).pack(fill="x")
         body = ttk.Frame(root, padding=(14, 8))
         body.pack(fill="both", expand=True)
@@ -47,8 +42,7 @@ class Panel:
             kind = dev.profile if isinstance(dev, Smoke) else "六回路剩余电流"
             ttk.Radiobutton(top, text=f"{key}  {kind}  /  {bus}-{slave}", value=key,
                             variable=self.device, command=self.select).pack(side="left", padx=8)
-        if gateway:
-            button(top, "电表与干接点", self.show_peripherals)
+        button(top, "电表与干接点", self.show_peripherals)
         self.summary = tk.Label(body, anchor="w", padx=10, pady=7, font=("Microsoft YaHei UI", 11, "bold"))
         self.summary.pack(fill="x", pady=5)
         self.events = ttk.LabelFrame(body, text=" 现场条件 · 可同时触发多项 ", padding=6)
@@ -358,27 +352,3 @@ class Panel:
             self.refresh()
         self.flush()
         self.root.after(30, self.tick)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int)
-    parser.add_argument("--profile-a", choices=PROFILES, default="V1.5")
-    parser.add_argument("--profile-b", choices=PROFILES, default="V1.5")
-    parser.add_argument("--current-replay", action="store_true", help="C-A 启用旧系统状态字回放")
-    args = parser.parse_args()
-    runner = DeviceRunner(args.profile_a, args.profile_b, current_replay=args.current_replay)
-    context = nullcontext()
-    if args.port is not None:
-        from gateway import Gateway, TraceRecorder
-        path = TARGET / datetime.now().strftime("devices-%Y%m%d-%H%M%S-%f.jsonl")
-        context = Gateway(args.port, "LIVE", TraceRecorder(path), runner=runner)
-        print(path, flush=True)
-    with context as gateway:
-        root = tk.Tk()
-        Panel(root, runner, gateway)
-        root.mainloop()
-
-
-if __name__ == "__main__":
-    main()

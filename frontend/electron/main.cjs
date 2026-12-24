@@ -1,18 +1,26 @@
 const {app,BrowserWindow,dialog,screen}=require('electron')
+const {stationUrl} = require('./station.cjs')
 app.whenReady().then(async()=>{
-  const window=new BrowserWindow({width:1440,height:900,minWidth:1000,minHeight:700,backgroundColor:'#070b20',autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
+  const simulation = process.argv.includes('--simulation')
+  let base
+  try {
+    base = await stationUrl(process.env.FIRE_HTTP_PORT, simulation)
+  } catch (error) {
+    dialog.showErrorBox('消防监测站启动失败', error.message)
+    return app.exit(1)
+  }
+  // 分开保存窗口会话，联调的临时登录状态不会进入正式窗口。
+  const partition = simulation ? 'simulation' : 'persist:production'
+  const window=new BrowserWindow({width:1440,height:900,minWidth:1000,minHeight:700,backgroundColor:'#070b20',autoHideMenuBar:true,webPreferences:{partition,sandbox:true,contextIsolation:true,nodeIntegration:false}})
   window.removeMenu()
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   window.webContents.on('will-navigate',event=>event.preventDefault())
-  // Electron 只提供窗口，页面和 API 都由同一个站端服务提供。
-  const port = Number(process.env.FIRE_HTTP_PORT || 18080)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('FIRE_HTTP_PORT 无效')
   window.webContents.on('will-redirect',event=>event.preventDefault())
   try {
-    await window.loadURL('http://127.0.0.1:' + port + '/')
+    await window.loadURL(base)
   } catch {
-    dialog.showErrorBox('无法连接消防监测站', '请检查本机后端服务和端口 ' + port + '，然后重新启动。')
-    return app.quit()
+    dialog.showErrorBox('无法连接消防监测站', '无法加载 ' + base + '，请检查本机站端服务。')
+    return app.exit(1)
   }
   window.maximize()
   // 使用页面的全屏状态，右上角的切换按钮和 Esc 都能退出。

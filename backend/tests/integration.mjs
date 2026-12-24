@@ -469,7 +469,7 @@ async function check() {
   const frontend = fileURLToPath(new URL('../../frontend', import.meta.url))
   const app = await _electron.launch({
     executablePath:createRequire(new URL('../../frontend/package.json',import.meta.url))('electron'),
-    args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'station-online-')),frontend],
+    args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'station-online-')),frontend,'--simulation'],
     env:{...process.env,FIRE_HTTP_PORT:String(port)}
   })
   try {

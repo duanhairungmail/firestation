@@ -204,7 +204,7 @@ try {
   await login(page)
   await configure()
   const frontend=fileURLToPath(new URL('../../frontend', import.meta.url))
-  app=await _electron.launch({executablePath:require('electron'),args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'station-connected-')),frontend],
+  app=await _electron.launch({executablePath:require('electron'),args:['--user-data-dir='+mkdtempSync(join(tmpdir(),'station-connected-')),frontend,'--simulation'],
     env:{...process.env,FIRE_HTTP_PORT:String(port)}})
   const desktop=await app.firstWindow()
   await login(desktop)

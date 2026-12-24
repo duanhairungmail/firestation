@@ -183,7 +183,7 @@ try {
     const profile=mkdtempSync(join('target','floor-desktop-'))
     const frontend=fileURLToPath(new URL('../../frontend',import.meta.url))
     const app=await _electron.launch({executablePath:require('electron'),
-      args:['--user-data-dir='+fileURLToPath(new URL('../'+profile.replaceAll('\\\\','/'),import.meta.url)),frontend],
+      args:['--user-data-dir='+fileURLToPath(new URL('../'+profile.replaceAll('\\\\','/'),import.meta.url)),frontend,'--simulation'],
       env:{...process.env,FIRE_HTTP_PORT:String(port)},timeout:15000})
     try{
       const desktop=await app.firstWindow()

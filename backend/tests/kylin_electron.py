@@ -76,7 +76,7 @@ def desktop(api, label):
     env['FIRE_HTTP_PORT'] = str(api.port)
     expected = json.loads((FRONTEND / 'package.json').read_text(encoding='utf8'))['devDependencies']['electron']
     with tempfile.TemporaryDirectory() as profile, (TARGET / f'electron-{label}.log').open('w') as log:
-        cmd = [env['KYLIN_ELECTRON'], '--user-data-dir=' + profile, '--remote-debugging-port=0', FRONTEND]
+        cmd = [env['KYLIN_ELECTRON'], '--user-data-dir=' + profile, '--remote-debugging-port=0', FRONTEND, '--simulation']
         proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=log)
         try:
             active = Path(profile) / 'DevToolsActivePort'

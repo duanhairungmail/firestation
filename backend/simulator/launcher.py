@@ -8,17 +8,19 @@ import webbrowser
 from lab import HOST, ROOT, TARGET, wait_for
 
 
-def open_clients(port, *, browser=False, desktop=False):
+def open_clients(port, *, browser=True, desktop=True):
+    """客户端只连接联调站刚发布的同一端口。"""
     if browser:
         webbrowser.open(f'http://{HOST}:{port}/')
-    if desktop:
-        frontend = ROOT.parent / 'frontend'
-        electron = frontend / 'node_modules/electron/dist/electron.exe'
-        if not electron.is_file():
-            print('桌面端未安装，请在 frontend 中运行 npm ci。', flush=True)
-            return
-        subprocess.Popen([electron, frontend], cwd=frontend,
-                         env=dict(os.environ, FIRE_HTTP_PORT=str(port)))
+    if not desktop:
+        return
+    frontend = ROOT.parent / 'frontend'
+    electron = frontend / 'node_modules/electron/dist/electron.exe'
+    if not electron.is_file():
+        print('未安装 Electron，仅打开联调网页和模拟面板。', flush=True)
+        return
+    subprocess.Popen([electron, frontend, '--simulation'], cwd=frontend,
+                     env=dict(os.environ, FIRE_HTTP_PORT=str(port)))
 
 
 def station_running(port):
@@ -72,7 +74,6 @@ def operations_slot(folder=TARGET):
 
 
 def operations_port(folder=TARGET):
-    # 和固定帧站的 launcher.port 分开，关闭联调面板后仍可返回先前的只读站。
     folder.mkdir(exist_ok=True)
     with (folder / 'operations.lock').open('a+b') as lock:
         def probe():
