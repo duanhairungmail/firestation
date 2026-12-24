@@ -56,3 +56,23 @@ python -B -X utf8 tests/partner.py
 ```
 
 2026-12-22 本机模拟覆盖双模块、单极早期、单剩余电流。用例逐条检查 22 个入口，含 W05 两种查询、101 批跨页和时间边界、令牌隔离与过期、读参、未确认告警、外设停用、按表确认、重启后无电表新样本、四个写入口拒绝和模拟下行记录。安全检测版的加密凭据另由 PartnerSessionTest 验证。完整回归入口 `tests/simulation.py` 已包含 partner 组。
+
+## 独立第三方客户端模拟
+
+`tools/partner_client.py` 是一个不启动站端、不连接数据库和 MQTT 的外部客户端。它只使用本协议的 `/sys/login`、`token` 请求头、GET 查询参数和 POST 表单，适合在真实第三方平台尚未接入时对已经运行的联调站做手工验证。
+
+在项目根目录双击 `第三方平台客户端模拟.cmd`，或在 `backend` 目录执行：
+
+```powershell
+python -X utf8 tools/partner_client.py --base-url http://127.0.0.1:18080 --password $env:FIRE_ADMIN_PASSWORD
+python -X utf8 tools/partner_client.py --scenario smoke --device-id S-A --password $env:FIRE_ADMIN_PASSWORD
+python -X utf8 tools/partner_client.py --scenario current --device-id C-A --loop-no 1 --password $env:FIRE_ADMIN_PASSWORD
+python -X utf8 tools/partner_client.py --scenario watch --rounds 0 --interval 2 --password $env:FIRE_ADMIN_PASSWORD
+python -X utf8 tools/partner_client.py --clipboard
+```
+
+未显式传 `--base-url` 时，脚本会优先读取联调入口发布的 `backend/target/operations.port`，否则使用 `http://127.0.0.1:18080`。`all` 会依次查询两个模块。模块未启用时默认显示跳过并继续，增加 `--strict` 后会以非零状态退出。`watch` 只读轮询摘要和最新值，`--rounds 0` 表示持续运行。设置 `FIRE_PARTNER_KEY` 和 `FIRE_PARTNER_IV` 时，脚本会使用 AES-256-CBC 加密登录字段，需要 Python 环境已安装 `cryptography`。
+
+Windows 下复制联调窗口中的临时口令后，使用 `--clipboard` 可直接从系统剪贴板读取，不需要在隐藏口令提示符中粘贴。`--password`、`FIRE_ADMIN_PASSWORD` 和 `--clipboard` 三种方式只能选一种。
+
+从项目根目录双击 `.cmd` 后，窗口会在客户端结束时停留并显示退出码。若在已有 PowerShell 窗口中执行 Python 命令，则不会额外暂停。
