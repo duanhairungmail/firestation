@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.LongAdder;
 public final class MqttTransport {
     private static final Logger log = LoggerFactory.getLogger(MqttTransport.class);
     private final StationConfig config;
+    private final StationMqtt service;
     private final AtomicReference<Session> active = new AtomicReference<>();
     private final Map<String, RequestSlot> byTopic = new java.util.LinkedHashMap<>();
     private final Map<String, SimulationChannel> simulationTopics = new HashMap<>();
@@ -55,7 +56,12 @@ public final class MqttTransport {
     }
 
     public MqttTransport(StationCatalog catalog) {
+        this(catalog, new StationMqtt(catalog));
+    }
+
+    public MqttTransport(StationCatalog catalog, StationMqtt service) {
         config = catalog.config();
+        this.service = service;
     }
 
     public Session current() {
@@ -65,10 +71,15 @@ public final class MqttTransport {
 
     /** 连接阻塞或 Broker 离线时，Web 查询和数据库读取照常工作。 */
     public synchronized void ensureConnected() {
-        if (closed || current() != null) return;
+        if (closed) return;
+        service.start();
+        var settings = service.connection();
+        if (settings == null || current() != null) return;
+        if (!config.simulation() && byTopic.isEmpty()) return;
         retire();
         try {
-            var client = new MqttClient("tcp://127.0.0.1:" + config.brokerPort(),
+            String host = settings.enabled() ? settings.address() : "127.0.0.1";
+            var client = new MqttClient("tcp://" + host + ":" + config.brokerPort(),
                     "firestation-" + config.id(), new MemoryPersistence());
             client.setTimeToWait(4000);
             previous = new Session(client, ++generation);
@@ -77,10 +88,11 @@ public final class MqttTransport {
             options.setCleanSession(true);
             options.setConnectionTimeout(3);
             options.setKeepAliveInterval(10);
-            String user = System.getenv("FIRE_MQTT_USER");
+            String user = settings.enabled() ? settings.username() : System.getenv("FIRE_MQTT_USER");
             if (user != null && !user.isBlank()) {
                 options.setUserName(user);
-                options.setPassword(System.getenv().getOrDefault("FIRE_MQTT_PASSWORD", "").toCharArray());
+                String password = settings.enabled() ? settings.password() : System.getenv().getOrDefault("FIRE_MQTT_PASSWORD", "");
+                options.setPassword(password.toCharArray());
             }
             options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
             client.connect(options);
@@ -107,6 +119,13 @@ public final class MqttTransport {
             if (!outage) log.warn("MQTT 离线或订阅失败，等待重连 {}", error.getClass().getSimpleName());
             outage = true;
         }
+    }
+
+    public synchronized StationMqtt.View configure(StationMqtt.Edit edit) {
+        var saved = service.save(edit);
+        retire();
+        uplinks.clear();
+        return saved;
     }
 
     private void retire() {

@@ -34,9 +34,9 @@ def check(db, sql, port):
         assert oper.call('workspace')['devices']
         assert set(audit.call('workspace'))=={'name','stationId'}
         for client in (oper,audit):
-            for path in ('station','network','settings','users',device+'/frames','retention','station/profile'):
+            for path in ('station','network','settings','users',device+'/frames','retention','station/profile','station/mqtt'):
                 client.call(path,status=403)
-            for path,method in [('station/profile','PUT'),('users','POST'),('users','DELETE'),
+            for path,method in [('station/profile','PUT'),('station/mqtt','PUT'),('users','POST'),('users','DELETE'),
                                 (device+'/controls','POST'),(device+'/settings','POST'),('io/bindings','PUT')]:
                 client.call(path,method,{},403)
         oper.call('logs',status=403)

@@ -21,6 +21,7 @@ import static org.springframework.http.HttpStatus.*;
 @Component
 public final class StationRuntime {
     private final NetworkStore network;
+    private final StationMqtt service;
     private final PeripheralStore peripherals;
     PollCoordinator.Status status() { return live.polls.status(); }
     private final OperationStore operationStore;
@@ -49,11 +50,12 @@ public final class StationRuntime {
         }
     }
 
-    public StationRuntime(StationCatalog catalog, SampleStore writer, NetworkStore network,
+    public StationRuntime(StationCatalog catalog, SampleStore writer, NetworkStore network, StationMqtt service,
                           Optional<OperationStore> operations, PeripheralStore peripherals, ProductionSettings production,
                           @Value("${simulation.bounded-residual:true}") boolean bounded,
                           @Value("${simulation.polling-enabled:true}") boolean polling) {
         this.network = network;
+        this.service = service;
         this.peripherals = peripherals;
         this.operationStore = operations.orElse(null);
         boolean simulation = catalog.config().simulation();
@@ -66,7 +68,7 @@ public final class StationRuntime {
     }
 
     private Live build(StationCatalog catalog, SampleStore writer, long version, int guard) {
-        var mqtt = new MqttTransport(catalog);
+        var mqtt = new MqttTransport(catalog, service);
         var polls = new PollCoordinator(catalog, mqtt, writer, bounded, polling, runId, gate.readLock(), version, guard, peripherals);
         var ops = operationStore == null ? null : new SimulationOperations(catalog,
                 new SimulationChannel(catalog, mqtt), operationStore, polling, gate.readLock());
@@ -88,6 +90,16 @@ public final class StationRuntime {
     }
 
     MonitorQueryService query() { return live.query; }
+    StationMqtt.View mqtt() { return service.view(); }
+    StationMqtt.View configureMqtt(StationMqtt.Edit edit) {
+        gate.writeLock().lock();
+        try {
+            if (polling) throw new ResponseStatusException(CONFLICT, "请先切回建档停采，再修改 MQTT 服务");
+            return live.mqtt.configure(edit);
+        } finally {
+            gate.writeLock().unlock();
+        }
+    }
     Map<String,MqttTransport.Uplink> uplinks() { return live.mqtt.uplinks(); }
     SimulationOperations operations() { return live.operations; }
     long revision() { return revision; }
@@ -135,6 +147,7 @@ public final class StationRuntime {
             if (next.get() != null) {
                 old.close();
                 live = next.get();
+                service.plan(live.catalog.config().buses());
                 live.start();
             }
             revision = result.revision();

@@ -88,6 +88,7 @@ public final class QueryTrace extends OncePerRequestFilter {
             case "editLayout" -> "编辑平面图";
             case "uploadPlan" -> "上传平面图";
             case "saveProfile" -> "保存站点信息";
+            case "saveMqtt" -> "配置站端 MQTT 服务";
             case "create" -> "新增"+object;
             case "update","change","delete" -> ("DELETE".equals(request.getMethod()) ? "删除" : "修改")+object;
             case "saveLoops" -> "保存六回路";

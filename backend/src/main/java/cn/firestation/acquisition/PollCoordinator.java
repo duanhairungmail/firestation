@@ -92,8 +92,7 @@ public final class PollCoordinator {
         log.info("启动检查通过 station={} mode={} simulation={} database={} schema={} runId={} plans={}",
                 config.id(), config.mode(), config.simulation(), config.database(), config.schema(),
                 runId, catalog.plans().size());
-        if (config.simulation() || !workers.isEmpty())
-            executor.scheduleWithFixedDelay(mqtt::ensureConnected, 0, 2, SECONDS);
+        executor.scheduleWithFixedDelay(mqtt::ensureConnected, 0, 2, SECONDS);
         log.info("采集参数 version={} P={} T={} G={} E={} ms bounded={}", configVersion, config.periodMs(),
                 config.timeoutMs(), config.guardMs(), config.expiryMs(), boundedResidual);
         // 隔离验收时可只建立订阅而不启动定时轮询，便于独立统计 HTTP 查询产生的下行。

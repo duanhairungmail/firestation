@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 const require=createRequire(new URL('../../frontend/package.json',import.meta.url))
 const {chromium}=require('playwright-core')
-const {port,password}=JSON.parse(readFileSync(0,'utf8'))
+const {port,password,mqtt}=JSON.parse(readFileSync(0,'utf8'))
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome'})
 const page=await browser.newPage({viewport:{width:1024,height:768}})
 page.setDefaultTimeout(8000)
@@ -18,6 +18,30 @@ try {
   await page.fill('#user','admin')
   await page.fill('#pass',password)
   await page.click('#login .enter')
+  if (mqtt) {
+    await click('站点信息')
+    await click('配置 MQTT')
+    await page.selectOption('#mqtt-address','127.0.0.1')
+    await page.fill('#mqtt-user','shared')
+    await page.fill('#mqtt-password','x'.repeat(129))
+    assert.ok(await page.getByRole('button',{name:'保存并启用'}).isDisabled())
+    await page.fill('#mqtt-password','1')
+    assert.equal(await page.locator('#mqtt-password').getAttribute('type'),'password')
+    await page.screenshot({path:'target/zlan-edit.png'})
+    await click('保存并启用')
+    await page.getByText('监听中',{exact:true}).waitFor()
+    const panel=page.locator('.mqtt')
+    assert.match(await panel.innerText(),/firetopic\/East_01\/down/)
+    assert.match(await panel.innerText(),/firetopic\/East_01\/up/)
+    assert.ok((await panel.innerText()).includes(String(mqtt)))
+    assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await page.screenshot({path:'target/zlan-info.png'})
+    await click('配置 MQTT')
+    assert.equal(await page.inputValue('#mqtt-password'),'')
+    await click('取消配置')
+    assert.deepEqual(errors,[])
+    console.log('Chrome 1024×768 配置和启用站端服务、密码不回填、双向主题通过')
+  } else {
   await click('网关管理')
   await click('新增网关')
   assert.equal(await page.inputValue('input[name=key]'),'')
@@ -29,6 +53,7 @@ try {
   await page.locator('[data-object="G1"]').waitFor()
   assert.deepEqual(errors,[])
   console.log('Chrome 1024×768 空站登录、主题预览与新增正式网关通过')
+  }
 } catch (e) {
   await page.screenshot({path:'target/production-failure.png'})
   throw e

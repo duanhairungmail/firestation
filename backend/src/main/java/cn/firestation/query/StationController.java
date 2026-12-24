@@ -1,5 +1,6 @@
 package cn.firestation.query;
 
+import cn.firestation.acquisition.StationMqtt;
 import cn.firestation.storage.Sample;
 import cn.firestation.storage.AccountStore;
 import cn.firestation.storage.AccountStore.Identity;
@@ -164,6 +165,18 @@ public final class StationController {
         String trace = authorize(request);
         Profile profile = profiles.current();
         return runtime.query().station(trace, profile.fields().name(), profile.revision(), runtime.revision(), maintenance.current().display());
+    }
+
+    @GetMapping("/station/mqtt")
+    public StationMqtt.View mqtt(HttpServletRequest request) {
+        authorize(request);
+        return runtime.mqtt();
+    }
+
+    @PutMapping(value = "/station/mqtt", consumes = "application/json")
+    public StationMqtt.View saveMqtt(HttpServletRequest request, @RequestBody StationMqtt.Edit edit) {
+        authorize(request);
+        return runtime.configureMqtt(edit);
     }
 
     @GetMapping("/station/profile")

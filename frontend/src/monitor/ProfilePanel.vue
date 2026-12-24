@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import StationMqtt from './StationMqtt.vue'
 import { labels, message, request, RequestError, time, type Station, type StationProfile } from './api'
 
 const props = defineProps<{station: Station}>()
+const mqttPanel=ref<InstanceType<typeof StationMqtt>>()
 const emit = defineEmits<{profile: [StationProfile]}>()
 const fields = [
   {key:'name', label:'站点名称', max:100, hint:'请输入站点名称'},
@@ -25,6 +27,7 @@ const dirty = computed(() => fields.some(({key}) => draft.value && draft.value[k
 const invalid = computed(() => draft.value && (!draft.value.name.trim() || !draft.value.code.trim()))
 
 function canLeave() {
+  if (mqttPanel.value?.canLeave()===false) return false
   return !(busy.value && draft.value) && (!dirty.value || window.confirm('站点资料尚未保存，确定放弃修改吗？'))
 }
 defineExpose({canLeave})
@@ -106,6 +109,7 @@ load()
 </script>
 
 <template>
+  <StationMqtt v-if="!station.simulation" ref="mqttPanel" :station="station"/>
   <form class="station-profile" @submit.prevent="save" autocomplete="off">
     <div class="bar">
       <h3>站点基本信息</h3>
@@ -138,7 +142,7 @@ load()
       </div>
     </div>
     <p v-else-if="busy" role="status">正在读取站点档案…</p>
-    <small>平台资料仅存入本站档案，不改变采集连接。请勿填写密码。</small>
+    <small>平台资料仅存入本站档案，不改变采集连接。平台地址中请勿填写密码。</small>
   </form>
   <div class="bar"><h3>安装与运行状态</h3><small>只读</small></div>
   <dl class="station-runtime">

@@ -1,5 +1,6 @@
 # 本机站点配置及环境变量，保留可共享的配置模板
 station.properties
+mqtt-*.vault
 /backend/production/
 .env
 .env.*
@@ -32,6 +33,7 @@ node_modules/
 !/backend/tests/integration.py
 !/backend/tests/network.py
 !/backend/tests/production.py
+!/backend/tests/zlan.py
 !/backend/tests/windows_service.py
 !/backend/tests/production-ui.mjs
 !/backend/tests/simulation.py
