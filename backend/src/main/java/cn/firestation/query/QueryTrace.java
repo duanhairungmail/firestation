@@ -64,7 +64,7 @@ public final class QueryTrace extends OncePerRequestFilter {
         if (!(request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE) instanceof HandlerMethod handler)) return;
         String method = handler.getMethod().getName();
         boolean success = status>=200 && status<300;
-        if (handler.getBeanType()==MaintenanceController.class && success) return; // 保存已在同一事务记账
+        if (success && (handler.getBeanType()==MaintenanceController.class || handler.getBeanType()==FloorController.class)) return; // 保存已在同一事务记账
         Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         Map<?,?> vars = variables instanceof Map<?,?> map ? map : Map.of();
         String kind = String.valueOf(vars.get("kind"));
@@ -84,6 +84,8 @@ public final class QueryTrace extends OncePerRequestFilter {
             case "logout" -> "退出登录";
             case "saveDisplay" -> "保存系统设置";
             case "saveRetention" -> "保存保留策略";
+            case "editLayout" -> "编辑平面图";
+            case "uploadPlan" -> "上传平面图";
             case "saveProfile" -> "保存站点信息";
             case "create" -> "新增"+object;
             case "update","change","delete" -> ("DELETE".equals(request.getMethod()) ? "删除" : "修改")+object;

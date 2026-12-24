@@ -99,7 +99,7 @@ public final class MaintenanceStore {
         return saved;
     }
 
-    private static void append(Connection c, String trace, String type, String actor, String action,
+    static void append(Connection c, String trace, String type, String actor, String action,
                                String target, int status) throws SQLException {
         write(c,"INSERT INTO station_log VALUES (?,?,?,?,?,?,?)", trace, System.currentTimeMillis(),
                 type,actor,action,target,status);

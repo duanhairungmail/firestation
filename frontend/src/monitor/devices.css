@@ -149,18 +149,6 @@
 .online .reference-form{padding:24px;font-size:16px}
 .online .reference-form label{display:grid;grid-template-columns:5em 1fr;align-items:center;margin:.65em}
 .online .reference-form input{padding:.35em .6em;border:1px solid #385671;border-radius:4px;background:#0c1c31}
-.online .floor-preview{padding:1.2em;width:min(1080px,94vw)}
-.online .floor-preview input{width:20em;max-width:100%}
-.floor-body{display:grid;grid-template-columns:minmax(0,1fr) 245px;gap:12px}
-.floor-canvas{display:grid;place-items:center;min-height:16em;background:#09192b;overflow:auto}
-.floor-image{position:relative;max-width:100%}
-.floor-image img{display:block;max-width:100%;max-height:52vh;cursor:crosshair}
-.online .floor-image button{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;border:1px solid;border-radius:4px;background:#122740}
-.floor-list{max-height:54vh;overflow:auto}
-.floor-list>div{padding:8px;border-bottom:1px solid #284362}
-.online .floor-list button:first-child{display:grid;justify-items:start;justify-content:start;text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;gap:3px}
-.online .floor-list .link{margin:5px 10px 0 0}
-.floor-preview .picked{box-shadow:inset 0 0 0 2px #50bbff;background:#173653}
 @container (max-width:190px){
   .online .device-card .env svg{display:none}
   .online .device-card .env{font-size:11px}
@@ -185,7 +173,6 @@
 @media(max-width:980px){
   .online .deck.device-grid{--cols:2;grid-template-rows:none;grid-auto-rows:minmax(var(--card-min),auto);max-height:none}
   .online header{flex-wrap:wrap;height:auto}
-  .online .floor-body{grid-template-columns:1fr}
 }
 @media(max-width:600px){
   .online .deck.device-grid{--cols:1}

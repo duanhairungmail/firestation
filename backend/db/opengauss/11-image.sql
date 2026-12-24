@@ -1,0 +1,1 @@
+ALTER TABLE floor_plan ADD COLUMN image_data BYTEA NOT NULL;

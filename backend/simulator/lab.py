@@ -43,14 +43,14 @@ def _runtime_grants(secrets_by_mode, *, opengauss=False):
                       'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile',
                       'alarm_reference', 'alarm_rule', 'alarm_template', 'alarm_snapshot',
                       'peripheral_state', 'peripheral_sample', 'meter_alarm', 'io_link', 'peripheral_issue',
-                      'station_settings', 'station_log')
+                      'station_settings', 'station_log', 'floor_area', 'floor_plan', 'floor_mark')
     grants = []
     for mode, secret in secrets_by_mode.items():
         user = f"station_{mode}" if opengauss else f"'station_{mode}'@'localhost'"
         schema = 'public' if opengauss else f'firestation_sim_{mode}'
         if not opengauss:
             grants.append(f"CREATE USER {user} IDENTIFIED BY '{secret}';")
-        for table in config_tables + runtime_tables:
+        for table in config_tables + runtime_tables + ('floor_state',):
             rights = 'SELECT'
             if table in runtime_tables:
                 rights += ', INSERT'
@@ -60,6 +60,14 @@ def _runtime_grants(secrets_by_mode, *, opengauss=False):
                 rights += f', INSERT, UPDATE ({editable[table]}), DELETE'
             if table == 'peripheral_state':
                 rights = 'SELECT, UPDATE (latest_seq,low_count,interrupted,active_id,smoke_view,current_view,revision)'
+            if table == 'floor_state':
+                rights += ', UPDATE (revision)'
+            if table == 'floor_area':
+                rights += ', UPDATE (parent_id,area_name), DELETE'
+            if table == 'floor_plan':
+                rights += ', UPDATE (plan_name,image_version,mime_type,width_px,height_px,image_data), DELETE'
+            if table == 'floor_mark':
+                rights += ', DELETE'
             if table == 'io_link':
                 rights += ', UPDATE (channel_no)'
             if table == 'meter_alarm':
@@ -143,7 +151,8 @@ def mysql(*, allow_restart=False):
                 ddl = '\n'.join((ROOT / f).read_text(encoding='utf-8') for f in
                                 ('db/mysql/02.sql', 'db/02-seed.sql', 'db/04-simulation.sql',
                                  'db/05-station-profile.sql', 'db/06-network.sql', 'db/07-loop-profile.sql',
-                                 'db/08-alarm-config.sql', 'db/09-peripherals.sql', 'db/10-maintenance.sql'))
+                                 'db/08-alarm-config.sql', 'db/09-peripherals.sql', 'db/10-maintenance.sql',
+                                 'db/11-floor.sql', 'db/mysql/11-image.sql'))
                 for mode in ('sc', 's', 'c'):
                     db = 'firestation_sim_' + mode
                     result = sql(f"CREATE DATABASE {db}; USE {db};\n" + ddl, check=False)
@@ -155,7 +164,7 @@ def mysql(*, allow_restart=False):
                     rights = sql('SHOW GRANTS;', user='station_' + mode, password=secret).stdout
                     assert all((' ON *.* ' in line and line.startswith('GRANT USAGE ')) or
                                (f'ON `firestation_sim_{mode}`.' in line and
-                                ('DELETE' not in line or any(f'.`{t}` TO ' in line for t in ('device','device_loop','gateway','bus'))) and
+                                ('DELETE' not in line or any(f'.`{t}` TO ' in line for t in ('device','device_loop','gateway','bus','floor_area','floor_plan','floor_mark'))) and
                                 not any(p in line for p in (' ALL ', 'CREATE', 'SHUTDOWN', 'DROP', 'GRANT OPTION')))
                                for line in rights.splitlines()), rights
                 # 仅阶段 02 的断库用例拿到临时实例的生命周期操作。重启沿用数据目录，

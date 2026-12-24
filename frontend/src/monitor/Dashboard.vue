@@ -10,7 +10,7 @@ import DeviceCard from './DeviceCard.vue'
 import CurrentLoops from './CurrentLoops.vue'
 import ReferenceBar from './ReferenceBar.vue'
 import { useReferences } from './alarmConfig'
-import FloorPreview from './FloorPreview.vue'
+import { floorView, type FloorView } from './floor'
 import { primary, useTrends } from './trends'
 import { describe } from './deviceStatus'
 import Records from './Records.vue'
@@ -65,7 +65,22 @@ const module = ref<Module>(station.value.modules.includes('current') && location
   ? 'current' : station.value.modules[0])
 const references = useReferences(!!props.initial.alarmConfigEnabled && props.initial.modules.includes('smoke'))
 const levels = computed(()=>references.levels)
-const floor = ref<InstanceType<typeof FloorPreview>>()
+const mapContext = ref<FloorView>()
+function openMap() {
+  const view = floorView()
+  if (selected.value) {
+    view.selected = selected.value + '/' + (current.value ? loop.value : 0)
+  } else {
+    view.search = keyword.value
+    if (status.value) view.subset = shown.value.map(d=>d.deviceId)
+  }
+  mapContext.value = view
+  section.value='map'
+}
+function mapDetail(id:string,n:number,view:FloorView) {
+  mapContext.value=view
+  managedDetail(id,n||1)
+}
 const filter = ref('')
 const keyword = ref('')
 const cursors = ref([''])
@@ -223,6 +238,7 @@ function search() {
   reload()
 }
 function switchModule(value: Module) {
+  mapContext.value=undefined
   status.value=''
   focusId.value=''
   chosenLoop.value=1
@@ -327,6 +343,7 @@ function historyForFocus(){
 }
 function home(table=false) {
   section.value=undefined
+  mapContext.value=undefined
   list.value=table
   if (selected.value) {
     records.value=undefined
@@ -412,7 +429,7 @@ refresh()
             <ico :n="m==='current'?'bolt':'wind'"/>{{labels[m]}}
           </button>
         </div>
-        <button class="link" @click="floor?.open()"><ico n="pin"/>平面图</button>
+        <button class="link" @click="openMap"><ico n="pin"/>平面图</button>
         <span class="fill"></span>
         <select aria-label="每页台数" v-model.number="pageSize" @change="search"><option v-for="n in pageOptions" :key="n" :value="n">{{n}}台/页</option></select>
         <select v-model="status" aria-label="本页时效"><option value="">本页全部状态</option><option v-for="[key,name] in filters" :key="key" :value="key">{{name}}</option></select>
@@ -425,6 +442,7 @@ refresh()
       <div v-else class="bar toolbar">
         <button v-if="records" @click="records=undefined">返回详情</button>
         <button v-else @click="home(list)">返回首页</button>
+        <button v-if="!records && mapContext?.selected.startsWith(selected+'/')" @click="section='map'">返回平面图</button>
         <strong>{{detail?.name}} · {{selected}}</strong>
         <span v-if="detail">{{detail.busId}} / 从站 {{detail.slaveAddr}}</span>
         <template v-if="records && records!=='frames'">
@@ -447,6 +465,7 @@ refresh()
               <button @click="section='parameters'">设备参数</button>
               <button v-if="current" @click="section='loops'">六回路管理</button>
               <button @click="section='locations'">安装位置</button>
+              <button @click="openMap">设备定位</button>
               <template v-if="enabled">
                 <button @click="alarms('unconfirmed',selected)">告警确认</button>
                 <button @click="alarms('history',selected)">告警记录</button>
@@ -609,10 +628,8 @@ refresh()
     </div>
   </footer>
 </main>
-<FloorPreview ref="floor" :devices="shown" :module="module" :revision="station.networkRevision" :describe="info"
-  @detail="openDevice" @locations="section='locations'"/>
-<Management v-if="section" :power-type="powerType" :peripherals="peripherals" :links="links" @refresh-peripherals="refreshPeripherals" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
-  :error="error" @profile="applyProfile" @close="section=undefined" @ledger="home(true)" @alarms="alarms($event)"
+<Management v-if="section" :events="events" :floor-view="mapContext" @map-detail="mapDetail" :power-type="powerType" :peripherals="peripherals" :links="links" @refresh-peripherals="refreshPeripherals" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
+  :error="error" @profile="applyProfile" @close="section=undefined;mapContext=undefined" @ledger="home(true)" @alarms="alarms($event)"
   @network="homeAfterChange" @detail="managedDetail" @display="applyDisplay"/>
 <AlarmCenter v-if="center" :initial="center.view" :device="center.device" :alarm-id="center.alarmId" :station="station" :revision="snapshot?.active" :warning="warning"
   @close="center=undefined" @changed="ops.refresh" @device="locate"/>

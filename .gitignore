@@ -39,6 +39,8 @@ node_modules/
 !/backend/tests/partner.py
 !/backend/tests/power-ui.mjs
 !/backend/tests/maintenance.py
+!/backend/tests/floor.py
+!/backend/tests/floor-ui.mjs
 !/backend/tests/kylin.py
 !/backend/tests/kylin_browser.py
 !/backend/tests/maintenance-ui.mjs
@@ -49,7 +51,8 @@ node_modules/
 !/backend/src/test/java/cn/firestation/acquisition/PeripheralFrameTest.java
 !/backend/src/test/java/cn/firestation/storage/PeripheralReadingTest.java
 !/backend/src/test/java/cn/firestation/query/PartnerSessionTest.java
-/frontend/tests/
+/frontend/tests/*
+!/frontend/tests/current.mjs
 
 # 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置
 /backend/simulator/acceptance*.py

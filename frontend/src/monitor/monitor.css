@@ -93,6 +93,11 @@
 .online .management{width:min(1000px,95vw);overflow:hidden}
 .online .management.network-dialog{width:min(1180px,96vw)}
 @media(min-width:971px){.network-dialog .management-body{height:min(680px,calc(90vh - 72px))}}
+.online .management.map-dialog{width:min(1520px,97vw)}
+@media(min-width:761px){
+  .map-dialog .management-body{height:min(810px,calc(93vh - 76px));grid-template-columns:176px minmax(0,1fr)}
+  .map-dialog .management-content{padding:10px 16px}
+}
 .online .management>.bar{padding:14px 20px;border-bottom:1px solid var(--line)}
 .management .station-heading{max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .management-body{display:grid;grid-template-columns:220px minmax(0,1fr);height:min(630px,74vh)}

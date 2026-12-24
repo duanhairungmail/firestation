@@ -11,7 +11,7 @@
     "start": "electron .",
     "desktop": "npm start",
     "preview": "vite preview --host 127.0.0.1",
-    "test:browser": "npm run build && node tests/browser.mjs",
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/current.mjs",
     "test:desktop": "npm run build && node tests/desktop.mjs",
     "test": "npm run test:browser"
   },

@@ -28,6 +28,9 @@ try {
       points:block==='S01'?[point('smokeline',value,'万颗/cc')]:
         [point('temperature',-3.25,'°C'),point('humidity',0,'%'),point('voltage',24,'V')]}
   }
+  const layout={stationId:'A',module:'smoke',revision:0,networkRevision:1,areas:[{id:0,parentId:0,name:'A'}],
+    devices:devices.map(d=>({...d,id:d.deviceId,enabled:true,loops:[]})),plans:[],marks:[]}
+  let uploaded
   let reportFault=''
   await page.route('**/api/v1/**',async route=>{
     const url=new URL(route.request().url())
@@ -37,6 +40,18 @@ try {
     const d=devices.find(d=>d.deviceId===id)
     let json
     if(name==='station') json=station
+    else if(name==='floor' && id==='smoke'){
+      if(action==='image') return route.fulfill({body:uploaded,contentType:'image/png',headers})
+      if(action==='plans'){
+        uploaded=route.request().postDataBuffer()
+        layout.plans.push({id:++layout.revision,version:1,areaId:0,width:1440,height:900,name:'测试图'})
+      } else if(route.request().method()==='PUT'){
+        const {deviceId,planId,version,x,y}=route.request().postDataJSON()
+        layout.marks.push({deviceId,planId,version,x,y,scope:0})
+        layout.revision++
+      }
+      json=layout
+    }
     else if(action==='latest') json={...d,loops:[],expiryMs:15000,blocks:['S01','S14'].map(block=>{
       const offline=d.slaveAddr===4
       return {block,freshness:offline?'LAST_KNOWN':'FRESH',reason:offline?'OFFLINE':null,
@@ -154,11 +169,19 @@ try {
   await click('卡片')
   await page.locator('.stat').first().click()
   await click('平面图')
+  const panel=page.locator('.floor-panel')
+  await panel.getByText('上传平面图',{exact:true}).click()
   await page.locator('input[type=file]').setInputFiles({
     name:'test.png',mimeType:'image/png',buffer:await page.screenshot()})
+  await panel.getByText('确认上传',{exact:true}).click()
+  await panel.getByText('平面图已上传',{exact:true}).waitFor()
+  assert.equal(await panel.locator('.floor-list button').count(),16)
+  assert.equal(await panel.getByLabel('标点图层').count(),0)
   await page.locator('.floor-list button').first().click()
   await page.locator('.floor-image img').click()
+  await panel.getByText('保存定位',{exact:true}).click()
   await page.locator('.floor-image button').waitFor()
+  assert.equal(layout.marks[0].deviceId,'S-01')
   await page.keyboard.press('Escape')
   await page.locator('[data-id=S-02]').dblclick()
   await page.locator('[data-block=S01]').waitFor()

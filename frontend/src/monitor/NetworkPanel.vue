@@ -7,7 +7,7 @@ import NetworkEdit from './NetworkEdit.vue'
 import Records from './Records.vue'
 
 const props=defineProps<{kind:Kind,station:Station,module:Module,initialId?:string}>()
-const emit=defineEmits<{changed:[],detail:[string],ledger:[],navigate:[Kind],maintain:['loops'|'locations',string]}>()
+const emit=defineEmits<{changed:[],detail:[string],ledger:[],navigate:[Kind],maintain:['loops'|'locations'|'map',string]}>()
 const kind=props.kind
 const isMeter=props.module==='current'
 const title={gateways:'MQTT 网关',buses:'通信线路',devices:deviceLabels[props.module]+'设备'}[kind]
@@ -226,6 +226,7 @@ load()
           <button v-if="current.enabled" :disabled="busy || !!stale" @click="emit('detail',current.id)">设备详情</button>
           <button v-if="isMeter" :disabled="busy || !!stale" @click="emit('maintain','loops',current.id)">六回路管理</button>
           <button :disabled="busy || !!stale" @click="emit('maintain','locations',current.id)">安装位置</button>
+          <button :disabled="busy || !!stale" @click="emit('maintain','map',current.id)">设备定位</button>
           <button :disabled="busy || !!stale" @click="history=true">历史数据</button>
         </template>
         <span class="spacer"></span><small>共 {{filtered.length}} 条</small>

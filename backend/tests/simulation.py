@@ -16,6 +16,7 @@ CASES = {
     'operations': ['simulator/operations.py'],
     'partner': ['tests/partner.py'],
     'peripherals': ['tests/power.py', '--ui'],
+    'floor': ['tests/floor.py', '--ui'],
     'maintenance': ['tests/maintenance.py', '--ui'],
     'operations-ui': ['simulator/operations.py', '--test-ui'],
 }

@@ -162,6 +162,29 @@ $body = @{requestId=[guid]::NewGuid().ToString();action='TEST_STOP'} | ConvertTo
 (Invoke-RestMethod "$base/devices/S-A/controls" -Method Post -ContentType application/json -Body $body -WebSession $station).data
 ```
 
+## 平面图与区域
+
+新临时站自动建表。已有单站模拟库需先核对 02～10 表及原有授权，备份后在目标库依次执行 [11-floor.sql](db/11-floor.sql) 和对应的 [MySQL 图片列](db/mysql/11-image.sql) 或 [openGauss 图片列](db/opengauss/11-image.sql)，再追加权限。双模块 MySQL 示例见下，单模块替换为对应库和账号。openGauss 采用 public 模式及本站运行账号，逐表授权见 [lab.py](simulator/lab.py)。
+
+```sql
+GRANT SELECT, UPDATE (revision) ON firestation_sim_sc.floor_state TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (parent_id,area_name), DELETE ON firestation_sim_sc.floor_area TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (plan_name,image_version,mime_type,width_px,height_px,image_data), DELETE ON firestation_sim_sc.floor_plan TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, DELETE ON firestation_sim_sc.floor_mark TO 'station_sc'@'localhost';
+```
+
+所有路径前缀为 `/api/v1/floor/{module}`，module 为 smoke 或 current。需本站管理员会话。图纸共用，设备和回路严格按模块查询。保存携带 stationId、revision、networkRevision，地图操作与站端操作日志同事务，冲突返回 409。地图变更不触发采集重启。标点引用的设备保留原档，先解除定位才能物理删除无历史设备。
+
+| 请求 | 内容 |
+| --- | --- |
+| GET /layout | 区域树、图纸元数据、当前模块设备、回路和已保存点位 |
+| POST /plans | 查询参数含版本、areaId、id 和 name，正文为 image/png 或 image/jpeg 原图。id 为 0 新建，否则替换本区指定图纸 |
+| GET /image | 按 stationId、id 和 version 读取当前图版，失效图版返回 404 |
+| PUT /layout | JSON 含版本和 action。area 传 id、parentId、name，id 为 0 新增。deleteArea、deletePlan 传 id |
+| PUT /layout | mark 传 deviceId、planId、version 和相对左上角的 x、y 比例，范围各为 0～1。unmark 仅传 deviceId 和版本上下文。两者定位单路时追加 loopNo 1～6，整机省略该字段 |
+
+在 backend 目录设置 JAVA_HOME 后执行 `python -B -X utf8 tests/floor.py` 测试接口及同库重启。附加 `--ui` 测试 Chrome，加上 `--ui --desktop` 还验证 Electron 与网页互读。截图写入 target/floor-*.png。测试只使用临时实例。
+
 ## 站端运维
 
 临时站由 `simulator/lab.py` 初始化。升级已有常驻模拟库时，请先核对目标站和已有 02～09 表，保存原库副本。在本站库运行一次 [10-maintenance.sql](db/10-maintenance.sql)，给运行账号追加两张表的查询和插入权限。以下为双模块 MySQL 模拟库示例，单模块请换成本库及对应账号。

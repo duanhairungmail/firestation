@@ -26,7 +26,7 @@ export interface Station {
   brokerState: string
   storageState: string
   pausedBuses: string[]
-  plans: { busId: string, deviceId: string, module: Module, slave: number, block: string, profile: string, loops: number[] }[]
+  plans: { busId: string, deviceId: string, module: Module, slave: number, block: string, profile: string, loops: number[], freshSampleId?: string | null }[]
   lines: Record<string, { task: string, storage: string, progressAt: number }>
 }
 export interface Point {
@@ -141,9 +141,9 @@ export async function request<T>(path: string, signal?: AbortSignal, method = 'G
     const res = await fetch('/api/v1/' + path, {
       signal: combined, method, credentials: 'same-origin', cache: 'no-store',
       headers: {
-        ...(body ? {'Content-Type': 'application/json'} : {}),
+        ...(body ? {'Content-Type': body instanceof File ? body.type : 'application/json'} : {}),
         ...(networkRevision === undefined ? {} : {'X-Network-Revision': String(networkRevision)}),
-      }, body: JSON.stringify(body),
+      }, body: body instanceof File ? body : JSON.stringify(body),
     })
     const data = res.status === 204 ? undefined : await res.json().catch(() => undefined)
     combined.throwIfAborted()
