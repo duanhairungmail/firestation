@@ -1,7 +1,9 @@
 # 本机站点配置及环境变量，保留可共享的配置模板
 station.properties
 mqtt-*.vault
+credentials.dpapi
 /backend/production/
+/backend/original/
 .env
 .env.*
 !.env.example
@@ -24,54 +26,12 @@ node_modules/
 /frontend/.electron/
 /frontend/.electron-gyp/
 
-# 本地测试、前后端自动化验收脚本和 Java 测试源码
+# 本地试验目录不提交。项目测试源码和模拟站启动脚本随仓库分发。
 /test/
 /tests/
-/backend/tests/*
-!/backend/tests/audit.py
-!/backend/tests/audit-browser.mjs
-!/backend/tests/integration.py
-!/backend/tests/network.py
-!/backend/tests/production.py
-!/backend/tests/zlan.py
-!/backend/tests/windows_service.py
-!/backend/tests/production-ui.mjs
-!/backend/tests/simulation.py
-!/backend/tests/connected.py
-!/backend/tests/connected.mjs
-!/backend/tests/integration.mjs
-!/backend/tests/operations-ui.mjs
-!/backend/tests/power.py
-!/backend/tests/partner.py
-!/backend/tests/power-ui.mjs
-!/backend/tests/maintenance.py
-!/backend/tests/roles.py
-!/backend/tests/roles-ui.mjs
-!/backend/tests/floor.py
-!/backend/tests/floor-ui.mjs
-!/backend/tests/kylin.py
-!/backend/tests/kylin_browser.py
-!/backend/tests/kylin_electron.py
-!/backend/tests/maintenance-ui.mjs
-!/backend/tests/check_launcher.py
-/backend/src/test/**/*
-!/backend/src/test/**/
-!/backend/src/test/**/*AuditTest.java
-!/backend/src/test/java/cn/firestation/acquisition/PeripheralFrameTest.java
-!/backend/src/test/java/cn/firestation/storage/PeripheralReadingTest.java
-!/backend/src/test/java/cn/firestation/query/PartnerSessionTest.java
-/frontend/tests/*
-!/frontend/tests/current.mjs
-!/frontend/tests/field-screen.mjs
 
-# 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置
-/backend/simulator/acceptance*.py
-/backend/simulator/test_*.py
-!/backend/simulator/test_devices.py
-!/backend/simulator/test_current_replay.py
-/backend/simulator/lab.py
-
-# Python 运行缓存
+# Python 虚拟环境和运行缓存
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -109,12 +69,10 @@ replay_pid*
 *.hprof
 *.dmp
 
-# 项目文档与后端验收报告
+# 根目录的本地资料和后端报告附件，保留仓库内引用的 Markdown 说明
 /docs/
 /backend/docs/*
-!/backend/docs/partner-v11.md
-!/backend/docs/kylin.md
-!/backend/docs/production.md
+!/backend/docs/*.md
 
 # 本地归档
 *.zip

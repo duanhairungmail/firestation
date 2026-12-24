@@ -15,6 +15,25 @@
 | [告警控制联调.cmd](告警控制联调.cmd) | 开发测试，启动临时模拟站、设备面板、浏览器和 Electron |
 | [第三方平台客户端模拟.cmd](第三方平台客户端模拟.cmd) | 模拟第三方平台调用站端接口，详见[取数说明](backend/docs/partner-v11.md#独立第三方客户端模拟) |
 
+### 新 Windows 电脑首次运行
+
+如果只想在新电脑查看和操作模拟设备，使用**告警控制联调.cmd**。先安装 JDK 21、Maven 3.9、Node.js 24（含 npm）、Python 3.13 或 3.14（含 pip 和 tkinter）、MySQL 8.0 服务端和客户端。将 `JAVA_HOME` 指向 JDK 21，确保 PowerShell 能找到 `mvn.cmd`、`node`、`npm.cmd`、`python.exe`、`mysql.exe` 和 `mysqld.exe`。
+
+首次拉取后，在项目根目录打开 PowerShell，联网逐行执行，出错时先解决该步再继续。重新构建前请先关闭占用本项目 JAR 的站端。
+
+```powershell
+npm.cmd --prefix frontend ci
+mvn.cmd -f backend/pom.xml verify
+python.exe -m pip install --target backend/target/py03 paho-mqtt==2.1.0
+$file = 'emqx-4.4.19-otp24.3.4.6-windows-amd64.zip'
+Invoke-WebRequest "https://www.emqx.com/en/downloads/broker/4.4.19/$file" -OutFile "backend/target/$file"
+.\告警控制联调.cmd
+```
+
+以后直接双击**告警控制联调.cmd**。清理 `backend/target` 后需重新构建并恢复 Python 包和 EMQX 压缩包。也可以从旧电脑复制同名压缩包到新电脑的 `backend/target`，跳过下载。模拟器启动时会校验文件。
+
+**正式站换机**只需执行上面的前两条构建命令，再按[正式站安装说明](backend/docs/production.md)部署。Git 不同步正式站配置、口令或数据库。新安装会建立空库，如需保留原有设备档案和历史数据，请先备份原站并单独迁移。
+
 ### 正式运行
 
 Windows 已按[独立常驻站安装说明](backend/docs/production.md#Windows-独立常驻站)配置登录自启时，登录该 Windows 账户后直接打开 **程序入口.cmd**。首次建档可打开 **正式站管理.cmd** 按 5 查看 admin 口令。关闭浏览器或客户端不会停站。手动停止后可用 **正式站端.cmd** 恢复。
