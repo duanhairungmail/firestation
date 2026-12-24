@@ -40,10 +40,15 @@ public final class StationCatalog {
             case "opengauss" -> "K-";
             default -> throw new IllegalArgumentException("station.database 仅支持 mysql/opengauss");
         };
-        check((prefix + config.mode()).equals(config.id()), "station.id 与 mode/database 不符");
-        check(config.simulation(), config.id() + " 必须启用 simulation");
-        check(("firestation_sim_" + config.mode().toLowerCase(Locale.ROOT)).equals(config.schema()),
-                config.id() + " database/schema 必须使用对应模拟库");
+        if (config.simulation()) {
+            check((prefix + config.mode()).equals(config.id()), "station.id 与 mode/database 不符");
+            check(("firestation_sim_" + config.mode().toLowerCase(Locale.ROOT)).equals(config.schema()),
+                    config.id() + " database/schema 必须使用对应模拟库");
+        } else {
+            check(config.id() != null && config.id().matches("[A-Z][A-Z0-9]{0,7}"), "正式站号应为大写字母开头的 1～8 位字母数字");
+            check(("firestation_prod_" + config.id().toLowerCase(Locale.ROOT)).equals(config.schema()),
+                    "正式站必须使用与站号对应的独立生产库");
+        }
         check(validPort(config.dbPort()) && validPort(config.brokerPort()) && config.dbPort() != config.brokerPort(),
                 config.id() + " db-port/broker-port 配置错误");
         check(config.timeoutMs() > 0 && config.guardMs() > 0 && config.periodMs() > 0 &&
@@ -62,9 +67,9 @@ public final class StationCatalog {
         var result = new ArrayList<ReadPlan>();
         for (Bus bus : config.buses()) {
             check(validId(bus.id()) && lines.add(bus.id()), "bus.id 缺失或重复 " + bus.id());
-            check(bus.gateway() != null && bus.gateway().matches("sim-[a-z0-9-]{1,24}") && bus.port() > 0
-                    && ports.add(bus.gateway() + "/" + bus.port()), bus.id() + " gateway/port 非模拟网关或物理口重复");
-            // 精确匹配同时排除通配符、方向反接、现场主题和模糊的多串口映射。
+            check(validGateway(bus.gateway(), config.simulation()) && validPort(bus.port())
+                    && ports.add(bus.gateway() + "/" + bus.port()), bus.id() + " gateway/port 与站点类型不符或物理口重复");
+            // 一个逻辑网关标识对应一个透传串口，拒绝通配符、方向反接和主题复用。
             String prefix = "firetopic/" + bus.gateway() + "/";
             check((prefix + "up").equals(bus.up()) && (prefix + "down").equals(bus.down())
                     && topics.add(bus.up()) && topics.add(bus.down()), bus.id() + " up/down 主题归属不唯一或方向错误");
@@ -79,10 +84,14 @@ public final class StationCatalog {
                 check(d.slave() >= 1 && d.slave() <= 247 && slaves.add(d.slave()),
                         object + " slave=" + d.slave() + " 越界或同线冲突");
                 check(d.module() != null && modules.contains(d.module()), object + " module 未启用");
+                if (!config.simulation()) {
+                    check(d.model() != null && !d.model().isBlank() && !d.model().strip().toUpperCase(Locale.ROOT).startsWith("SIM-"),
+                            object + " 请填写实际设备型号");
+                }
                 enabled.add(d.module());
                 var blocks = switch (d.module()) {
                     case "smoke" -> SmokeReadPlan.blocks(d);
-                    case "current" -> CurrentReadPlan.blocks(d);
+                    case "current" -> config.simulation() ? CurrentReadPlan.blocks(d) : CurrentReadPlan.protocolBlocks(d);
                     default -> throw new IllegalArgumentException(object + " module 未知");
                 };
                 for (var block : blocks) result.add(new ReadPlan(bus.id(), d, block));
@@ -90,6 +99,12 @@ public final class StationCatalog {
         }
         check(managed || enabled.containsAll(modules), config.id() + " buses/devices 未覆盖启用模块 " + modules);
         return List.copyOf(result);
+    }
+
+    public static boolean validGateway(String key, boolean simulation) {
+        if (key == null) return false;
+        if (simulation) return key.matches("sim-[a-z0-9-]{1,24}");
+        return key.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,31}") && !key.matches("(?i)sim([-_].*)?");
     }
 
     private static boolean validPort(int port) {

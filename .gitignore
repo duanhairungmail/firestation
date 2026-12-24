@@ -1,5 +1,6 @@
 # 本机站点配置及环境变量，保留可共享的配置模板
 station.properties
+/backend/production/
 .env
 .env.*
 !.env.example
@@ -30,6 +31,8 @@ node_modules/
 !/backend/tests/audit-browser.mjs
 !/backend/tests/integration.py
 !/backend/tests/network.py
+!/backend/tests/production.py
+!/backend/tests/production-ui.mjs
 !/backend/tests/simulation.py
 !/backend/tests/connected.py
 !/backend/tests/connected.mjs
@@ -108,6 +111,7 @@ replay_pid*
 /backend/docs/*
 !/backend/docs/partner-v11.md
 !/backend/docs/kylin.md
+!/backend/docs/production.md
 
 # 本地归档
 *.zip

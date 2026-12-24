@@ -133,7 +133,7 @@ public final class StationController {
         var profile = profiles.current();
         var info = runtime.query().station(trace,profile.fields().name(),profile.revision(),runtime.revision(),maintenance.current().display());
         return new MonitorQueryService.StationView(trace,info.serverTime(),info.stationId(),info.name(),info.profileRevision(),
-                info.networkRevision(),info.mode(),info.timeZone(),info.simulation(),info.operationsEnabled(),false,false,
+                info.networkRevision(),info.mode(),info.timeZone(),info.simulation(),info.pollingEnabled(),info.operationsEnabled(),false,false,
                 info.runId(),info.modules(),info.brokerState(),info.storageState(),info.pausedBuses(),info.plans(),info.lines(),info.display());
     }
 
@@ -221,6 +221,12 @@ public final class StationController {
     public NetworkStore.Inventory network(HttpServletRequest request) {
         authorize(request);
         return network.inventory();
+    }
+
+    @GetMapping("/network/uplinks")
+    public Object uplinks(HttpServletRequest request) {
+        authorize(request);
+        return runtime.uplinks();
     }
 
     @GetMapping({"/{kind:gateways|buses}", "/{kind:gateways|buses|devices}/{id}"})

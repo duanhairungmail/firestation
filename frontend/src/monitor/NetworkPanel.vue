@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, onUnmounted, ref, watch} from 'vue'
-import {labels as deviceLabels, message, RequestError, time, type Station, type Module} from './api'
+import {labels as deviceLabels, message, request, RequestError, time, type Station, type Module} from './api'
 import {downloadCsv} from './csv'
 import {binding, details, inventory, kinds, lineFor, tasks, type Inventory, type Item, type Kind} from './network'
 import NetworkEdit from './NetworkEdit.vue'
@@ -9,6 +9,7 @@ import Records from './Records.vue'
 const props=defineProps<{kind:Kind,station:Station,module:Module,initialId?:string}>()
 const emit=defineEmits<{changed:[],detail:[string],ledger:[],navigate:[Kind],maintain:['loops'|'locations'|'map',string]}>()
 const kind=props.kind
+const locked=computed(()=>!props.station.simulation && props.station.pollingEnabled)
 const isMeter=props.module==='current'
 const title={gateways:'MQTT 网关',buses:'通信线路',devices:deviceLabels[props.module]+'设备'}[kind]
 const storage:Record<string,string>={NOT_PAUSED:'未暂停',PAUSED:'存储暂停',TRIAL:'试采中'}
@@ -28,6 +29,25 @@ const error=ref('')
 const notice=ref('')
 const history=ref(false)
 const controller=new AbortController()
+type Uplink={receivedAt:number,messages:number,bytes:number,result:string}
+const uplinks=ref<Record<string,Uplink>>({})
+const checks:Record<string,string>={
+  VALID:'读响应帧格式正常',EXCEPTION:'设备异常响应',RETAINED:'保留消息，已丢弃',LENGTH:'长度异常',
+  SHORT_FRAME:'帧不完整',ODD_BYTE_COUNT:'数据长度为奇数',BAD_CRC:'CRC 错误',ADDRESS:'地址异常',FUNCTION:'非 03/04 响应'
+}
+async function checkUplinks() {
+  busy.value=true
+  clear()
+  try {
+    uplinks.value=await request<Record<string,Uplink>>('network/uplinks',controller.signal)
+  } catch(e) { error.value=message(e) }
+  finally { busy.value=false }
+}
+function describeUplink(topic:string) {
+  const u=uplinks.value[topic]
+  return u ? '累计 '+u.messages+' 条，最近 '+time(u.receivedAt)+' · '+u.bytes+' 字节 · '+(checks[u.result]||u.result)
+    : '尚无记录。请点「核对上行」，静默设备停采时可能没有响应。'
+}
 const now=()=>performance.now()
 onUnmounted(()=>controller.abort())
 const items=computed<Item[]>(()=>{
@@ -96,6 +116,7 @@ async function load() {
     const result=await inventory(props.station.stationId,controller.signal)
     const id=data.value?selected.value:props.initialId
     data.value=result
+    uplinks.value={}
     latest.value=undefined
     editing.value=false
     selected.value=''
@@ -116,6 +137,7 @@ async function save(fields:object,remove=false) {
   try {
     const next=await inventory(stationId,controller.signal,{path:kind+(row?'/'+row.id:''),method,revision,fields})
     data.value=next
+    uplinks.value={}
     latest.value=undefined
     editing.value=false
     const id=row?.id || ('id' in fields?String(fields.id):'')
@@ -164,7 +186,8 @@ load()
   </div>
   <p v-if="!data && busy">正在读取通信档案…</p>
   <template v-if="data">
-    <NetworkEdit v-if="editing" ref="editor" :key="data.revision" :restore="restore" :kind="kind" :module="module" :data="data" :original="current" :busy="busy" :stale="!!stale"
+    <p v-if="!station.simulation" class="blue">{{locked?'正在只读采集。修改网关、线路或设备计划前，请切回建档模式。':'建档模式只订阅上行主题，不轮询。请核对串口、型号、固件、点表与隔离时间。'}}</p>
+    <NetworkEdit :simulation="station.simulation" v-if="editing && !locked" ref="editor" :key="data.revision" :restore="restore" :kind="kind" :module="module" :data="data" :original="current" :busy="busy" :stale="!!stale"
       @save="save" @cancel="cancel" @clear="clear"/>
     <template v-else-if="history && current">
       <div class="bar"><button @click="history=false">返回档案</button><h3>{{current.name}} · {{current.id}}</h3></div>
@@ -176,10 +199,11 @@ load()
         <span class="spacer"></span>
         <button v-if="kind==='devices'" :disabled="busy" @click="emit('ledger')">查看设备台账</button>
         <button v-if="kind==='gateways'" @click="emit('navigate','buses')">管理线路</button>
+        <button v-if="kind==='gateways' && !station.simulation" :disabled="busy" @click="checkUplinks">核对上行</button>
         <button v-if="kind==='buses'" @click="emit('navigate','gateways')">查看网关</button>
         <button @click="load" :disabled="busy">刷新</button>
-        <button class="active" v-if="!missing" @click="edit()" :disabled="busy || !!stale">新增{{kinds[kind]}}</button>
-        <button v-else class="active" @click="emit('navigate',missing)">先添加{{kinds[missing]}}</button>
+        <button class="active" v-if="!missing && !locked" @click="edit()" :disabled="busy || !!stale">新增{{kinds[kind]}}</button>
+        <button v-else-if="missing && !locked" class="active" @click="emit('navigate',missing)">先添加{{kinds[missing]}}</button>
       </div>
       <div class="bar filters">
         <input type="search" aria-label="查询档案" placeholder="搜索名称、编号或通信信息" v-model="search">
@@ -220,8 +244,8 @@ load()
         </tbody></table>
       </div>
       <div class="bar">
-        <button @click="edit(selected)" :disabled="busy || !current || !!stale">修改</button>
-        <button class="hot" @click="remove" :disabled="busy || !current || !!stale || ('history' in current && current.history && !current.enabled)">删除</button>
+        <button v-if="!locked" @click="edit(selected)" :disabled="busy || !current || !!stale">修改</button>
+        <button v-if="!locked" class="hot" @click="remove" :disabled="busy || !current || !!stale || ('history' in current && current.history && !current.enabled)">删除</button>
         <template v-if="current && 'busId' in current">
           <button v-if="current.enabled" :disabled="busy || !!stale" @click="emit('detail',current.id)">设备详情</button>
           <button v-if="isMeter" :disabled="busy || !!stale" @click="emit('maintain','loops',current.id)">六回路管理</button>
@@ -239,7 +263,10 @@ load()
           <dl><template v-for="(label,key) in details" :key="key"><dt>{{label}}</dt><dd>{{current[key]||'—'}}</dd></template></dl>
         </template>
         <div v-else-if="'gatewayId' in current">最近进度　{{time(station.lines[current.id]?.progressAt??null)}} (UTC+8)</div>
-        <div v-else>模拟网关向上行主题发布数据，订阅下行主题接收采集请求。</div>
+        <div v-else-if="station.simulation">模拟网关向上行主题发布数据，订阅下行主题接收采集请求。</div>
+        <div v-else>{{station.brokerState==='SUBSCRIBED'?'站端已订阅线路':'站端未订阅'}} · {{describeUplink(current.up)}}
+          <small>仅检查消息边界和校验码。设备在线状态以当前采集请求的有效回包为准。</small>
+        </div>
       </div>
       <small v-else>选择一条记录查看详情或修改。{{kind==='gateways'?'每组上下行主题对应一条可独立识别的线路。':''}}</small>
     </template>

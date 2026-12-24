@@ -108,7 +108,7 @@ function exportStats() {
       </table>
     </section>
     <section v-else-if="tab==='alarms'" class="panel">
-      <p v-if="!station.operationsEnabled">本模拟站未开启告警采集，暂无统计。可使用告警控制联调入口。</p>
+      <p v-if="!station.operationsEnabled">本站未开启告警采集，暂无统计。</p>
       <template v-else>
         <div class="bar">
           <label>开始日期 <input type="date" v-model="from"></label><label>结束日期 <input type="date" v-model="to"></label>

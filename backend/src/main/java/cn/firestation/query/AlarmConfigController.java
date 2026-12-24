@@ -17,6 +17,7 @@ import static cn.firestation.query.StationController.authorize;
 import static org.springframework.http.HttpStatus.*;
 
 @RestController
+@org.springframework.context.annotation.Profile("!production")
 @RequestMapping("/api/v1")
 public final class AlarmConfigController {
     private final StationRuntime runtime;

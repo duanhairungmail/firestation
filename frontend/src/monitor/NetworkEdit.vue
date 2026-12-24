@@ -3,7 +3,7 @@ import { computed, reactive } from 'vue'
 import type {Module} from './api'
 import { binding, kinds, details, lineFor, type Inventory, type Item, type Kind } from './network'
 
-const props=defineProps<{data:Inventory,kind:Kind,module:Module,original?:Item,busy:boolean,stale:boolean,restore?:object}>()
+const props=defineProps<{simulation:boolean,data:Inventory,kind:Kind,module:Module,original?:Item,busy:boolean,stale:boolean,restore?:object}>()
 const current=props.module==='current'
 const emit=defineEmits<{save:[object],cancel:[],clear:[]}>()
 const row=props.original
@@ -14,9 +14,9 @@ const firstBus=props.data.buses[0]?.id||''
 const occupied=new Set(props.data.devices.filter(d=>d.busId===firstBus).map(d=>d.slave))
 const available=Array.from({length:247},(_,i)=>i+1).find(n=>!occupied.has(n))
 const defaults={
-  id:'',name:'',key:'sim-',gatewayId:props.data.gateways.find(g=>!props.data.buses.some(b=>b.gatewayId===g.id))?.id||'',
+  id:'',name:'',key:props.simulation?'sim-':'',gatewayId:props.data.gateways.find(g=>!props.data.buses.some(b=>b.gatewayId===g.id))?.id||'',
   port:1,timeoutMs:props.data.timeoutMs,guardMs:props.data.guardMs,
-  busId:firstBus,slave:available??1,enabled:true,location:'',manufacturer:'',model:'',owner:'',phone:'',
+  busId:firstBus,slave:available??1,enabled:props.simulation,location:'',manufacturer:'',model:'',owner:'',phone:'',
   siteAddress:'',remarks:'',sort:0
 }
 const draft=reactive({...defaults,...row})
@@ -39,6 +39,7 @@ defineExpose({dirty,changes})
 const warning=computed(()=>{
   if (!draft.name.trim() && draft.name) return '名称不能为空'
   if(kind==='devices') {
+    if(!props.simulation && (!draft.model.trim() || /^sim-/i.test(draft.model.trim()))) return '请填写现场铭牌型号，禁止使用模拟型号'
     if(row && 'activeAlarm' in row && row.activeAlarm && !draft.enabled) return '设备有活动告警，恢复后请重新读取档案再停用'
     const used=props.data.devices.find(d=>d.id!==row?.id && d.busId===draft.busId && d.slave===draft.slave)
     if(used) return '从站地址已被 '+used.name+'（'+used.id+'）占用'
@@ -60,7 +61,7 @@ function submit() {
 </script>
 <template>
   <form @submit.prevent="submit" @input="emit('clear')" autocomplete="off">
-    <div class="bar"><h3>{{row?'修改':'新增'}}{{label}}</h3><small v-if="kind==='devices'">{{current?'剩余电流 · SIM-C6 · CURRENT-RAW-R1':'极早期 · SMOKE-V15-R1'}}</small>
+    <div class="bar"><h3>{{row?'修改':'新增'}}{{label}}</h3><small v-if="kind==='devices'">{{current?'剩余电流 · 六回路 · CURRENT-RAW-R1':'极早期 · SMOKE-V15-R1'}}</small>
       <span class="spacer"></span>
       <button type="button" :disabled="busy" @click="emit('cancel')">取消</button>
       <button class="active" :disabled="busy || stale || !!warning || !dirty">{{busy?'保存中…':'保存'}}</button>
@@ -69,8 +70,10 @@ function submit() {
       <label>{{label}}编号 *<input name="id" v-model.trim="draft.id" required :disabled="!!row" maxlength="32" pattern="[A-Z0-9][A-Z0-9_\-]{0,31}" placeholder="大写字母、数字、短横线或下划线"></label>
       <label>{{label}}名称 *<input name="name" v-model.trim="draft.name" required maxlength="64"></label>
       <template v-if="kind==='gateways'">
-        <label>网关标识 *<input name="key" v-model.trim="draft.key" required maxlength="28" pattern="sim-[a-z0-9\-]{1,24}" placeholder="sim-east"></label>
-        <small>当前为本机模拟站。标识以 sim- 开头，后接小写字母、数字或短横线。上下行主题随标识生成。</small>
+        <label v-if="simulation">网关标识 *<input name="key" v-model.trim="draft.key" required maxlength="28" pattern="sim-[a-z0-9\-]{1,24}" placeholder="sim-east"></label>
+        <label v-else>网关标识 *<input name="key" v-model.trim="draft.key" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" placeholder="按串口配置填写"></label>
+        <small v-if="!simulation">每个串口使用独立标识，区分大小写，禁用 sim- 和 sim_ 前缀。请核对下方主题。</small>
+        <small v-else>当前为本机模拟站。标识以 sim- 开头，后接小写字母、数字或短横线。上下行主题随标识生成。</small>
       </template>
       <template v-else-if="kind==='buses'">
         <label>所属网关 *<select name="gateway" required v-model="draft.gatewayId">
@@ -87,7 +90,7 @@ function submit() {
         <label>从站地址 *<input name="slave" type="number" min="1" max="247" required :disabled="locked" v-model.number="draft.slave"></label>
         <label>采集状态<select name="enabled" v-model="draft.enabled"><option :value="true">启用</option><option :value="false">停用</option></select></label>
         <label>排序号<input name="sort" type="number" min="0" max="999999" required v-model.number="draft.sort"></label>
-        <label v-for="(title,key) in details" :key="key">{{title}}<input :name="key" :maxlength="key==='phone'?32:key==='remarks'?256:100" v-model.trim="draft[key]"></label>
+        <label v-for="(title,key) in details" :key="key">{{title}}{{!simulation && key==='model'?' *':''}}<input :name="key" :required="!simulation && key==='model'" :maxlength="key==='phone'?32:key==='remarks'?256:100" v-model.trim="draft[key]"></label>
       </template>
     </fieldset>
     <p v-if="locked" class="warning">已有历史记录，线路和从站地址已锁定。</p>

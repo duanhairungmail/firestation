@@ -1,0 +1,9 @@
+# 站号、安装模式、常驻库与采集计时从外部 station.properties 读取。
+station:
+  simulation: false
+  db-port: 3306
+  broker-port: 1883
+production:
+  acquisition: commissioning
+server:
+  port: ${FIRE_HTTP_PORT:18080}

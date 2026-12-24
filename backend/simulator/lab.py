@@ -137,7 +137,7 @@ def _mysql_tools():
 
 
 @contextlib.contextmanager
-def mysql(*, allow_restart=False):
+def mysql(*, allow_restart=False, install_sql=None):
     server, client = _mysql_tools()
     # 不读取系统 my.ini，不连接本机常驻实例。初始化文件只存在于独立临时目录。
     with tempfile.TemporaryDirectory(dir=TARGET) as directory:
@@ -183,6 +183,11 @@ def mysql(*, allow_restart=False):
                         raise RuntimeError(result.stderr)
                 # 使用初始化阶段预建的夹具授权账号执行，运行进程不会继承管理权限。
                 sql(_runtime_grants(APP_SECRETS), user='root', password=root_secret)
+                # 正式站回归也只在这个随机端口的临时实例安装空库，不接触系统服务。
+                if install_sql:
+                    result = sql(install_sql, user='root', password=root_secret, check=False)
+                    if result.returncode:
+                        raise RuntimeError(result.stderr)
                 for mode, secret in APP_SECRETS.items():
                     rights = sql('SHOW GRANTS;', user='station_' + mode, password=secret).stdout
                     assert all((' ON *.* ' in line and line.startswith('GRANT USAGE ')) or

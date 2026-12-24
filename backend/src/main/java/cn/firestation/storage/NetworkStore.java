@@ -73,9 +73,10 @@ public final class NetworkStore {
 
     /** 第一次管理前仍严格比对安装文件。此后只从本站已提交的物理表编译，重新检查协议和归属。 */
     public static StationCatalog boot(StationConfig config) {
-        var initial = new StationCatalog(config);
+        // 新正式库没有预装设备，先检查站号和库名，再从物理表重建计划。
+        var initial = new StationCatalog(config, Map.of(), Set.of(), !config.simulation());
         try (var c = SampleStore.source(config).getConnection()) {
-            if (!table(c, "network_change") || version(c) == 0) return initial;
+            if (config.simulation() && (!table(c, "network_change") || version(c) == 0)) return initial;
             return compile(config, read(c, config));
         } catch (SQLException e) {
             throw new IllegalStateException("无法读取站点通信配置，请检查数据库及网络档案权限");
@@ -160,6 +161,12 @@ public final class NetworkStore {
     }
 
     private static StationCatalog compile(StationConfig installation, Inventory data) {
+        for (var gateway : data.gateways()) {
+            String prefix = "firetopic/" + gateway.key() + "/";
+            if (!StationCatalog.validGateway(gateway.key(), installation.simulation())
+                    || !(prefix+"up").equals(gateway.up()) || !(prefix+"down").equals(gateway.down()))
+                throw new IllegalArgumentException("网关标识或主题与本站运行类型不符");
+        }
         var buses = new ArrayList<Bus>();
         var disabled = new HashSet<String>();
         var timings = new HashMap<String, StationCatalog.Timing>();
@@ -169,12 +176,12 @@ public final class NetworkStore {
             for (var d : data.devices()) {
                 if (!line.id().equals(d.busId())) continue;
                 if ("current".equals(d.module())) {
-                    // 型号资料不参与选取协议。六路始终共用一个从站和 C72/C00 两个读块。
+                    // 正式站保留铭牌型号供启动时核对。六路始终共用一个从站和 C72/C00 两个读块。
                     devices.add(new Device(d.id(),d.module(),d.slave(),d.profile(),
-                            d.loops().stream().map(Circuit::loopNo).toList(),"SIM-C6"));
+                            d.loops().stream().map(Circuit::loopNo).toList(),installation.simulation() ? "SIM-C6" : d.model()));
                 } else {
                     if (!"smoke".equals(d.module())) throw new IllegalArgumentException("未支持的模块");
-                    devices.add(new Device(d.id(), d.module(), d.slave(), d.profile(), List.of()));
+                    devices.add(new Device(d.id(), d.module(), d.slave(), d.profile(), List.of(), installation.simulation() ? null : d.model()));
                 }
                 if (!d.enabled()) disabled.add(d.id());
             }
@@ -224,7 +231,7 @@ public final class NetworkStore {
                         !(revision instanceof Integer || revision instanceof Long)) throw invalid("缺少有效的配置版本");
                 if (revision.longValue() < 0) throw invalid("配置版本无效");
                 if (revision.longValue() != data.revision()) throw conflict("配置已更新至版本 " + data.revision() + "，请核对草稿");
-                var change = new NetworkEdit(kind, method, id, new HashMap<>(body));
+                var change = new NetworkEdit(kind, method, id, new HashMap<>(body), installation.simulation());
                 change.apply(c, data, trace);
                 var next = read(c, installation);
                 var catalog = compile(installation, next);
@@ -247,7 +254,7 @@ public final class NetworkStore {
             throw unavailable();
         }
     }
-    private record NetworkEdit(String kind, String method, String id, Map<String,Object> body) {
+    private record NetworkEdit(String kind, String method, String id, Map<String,Object> body, boolean simulation) {
         private String field(String key, int limit, boolean required) {
             Object value = body.getOrDefault(key, "");
             if (!(value instanceof String str) || str.length() > limit || str.chars().anyMatch(Character::isISOControl)
@@ -362,8 +369,10 @@ public final class NetworkStore {
                 case "gateways" -> {
                     var old = data.gateways().stream().filter(g -> g.id().equals(id)).findFirst().orElse(null);
                     checkExisting(old != null);
-                    String key = deleting() ? old.key() : field("key", 28, true);
-                    if (!key.matches("sim-[a-z0-9-]{1,24}")) throw invalid("网关标识须以 sim- 开头，后接 1～24 位小写字母、数字或短横线");
+                    String key = deleting() ? old.key() : field("key", 32, true);
+                    if (!StationCatalog.validGateway(key, simulation)) throw invalid(simulation
+                            ? "网关标识须以 sim- 开头，后接 1～24 位小写字母、数字或短横线"
+                            : "正式网关标识限 1～32 位字母数字、下划线或短横线，以字母数字开头，禁止模拟标识");
                     for (var g : data.gateways()) if (!g.id().equals(id) && g.key().equals(key))
                         throw conflict("网关标识和主题已被 " + g.id() + " 使用");
                     if (deleting() || old != null && !old.key().equals(key)) {
@@ -446,7 +455,7 @@ public final class NetworkStore {
                     } else {
                         String bus = field("busId",32,true);
                         int slave = number("slave",1,247);
-                        if (!(body.getOrDefault("enabled", true) instanceof Boolean flag)) throw invalid("启用状态无效");
+                        if (!(body.getOrDefault("enabled", simulation) instanceof Boolean flag)) throw invalid("启用状态无效");
                         enabled = flag;
                         if (data.buses().stream().noneMatch(b -> b.id().equals(bus))) throw invalid("请选择本站线路");
                         for (var d : data.devices()) if (!d.id().equals(id) && d.busId().equals(bus) && d.slave()==slave)

@@ -2,7 +2,7 @@ package cn.firestation.acquisition;
 
 import cn.firestation.station.ReadPlan;
 
-/** 模拟网关一条消息只传一帧完整 RTU。此处不做单位换算，也不根据数值猜起点。 */
+/** 透传网关一条消息只传一帧完整 RTU。此处不做单位换算，也不根据数值猜起点。 */
 public final class FrameValidator {
     private FrameValidator() {}
 

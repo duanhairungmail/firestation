@@ -10,10 +10,15 @@ public final class CurrentReadPlan {
     private CurrentReadPlan() {}
 
     public static List<Block> blocks(Device device) {
-        // SIM-C6 仅标识本期六回路模拟装置，不推断真实厂家型号，也不允许未知型号试读。
-        if (!"current".equals(device.module()) || !"SIM-C6".equals(device.model()) || !VERSION.equals(device.profile())
+        if (!"SIM-C6".equals(device.model())) throw new IllegalArgumentException(device.id() + " 模拟站仅支持 SIM-C6");
+        return protocolBlocks(device);
+    }
+
+    /** 正式站按安装清单核对铭牌型号。解码只依赖已选定的点表和回路。 */
+    public static List<Block> protocolBlocks(Device device) {
+        if (!"current".equals(device.module()) || !VERSION.equals(device.profile())
                 || !List.of(1, 2, 3, 4, 5, 6).equals(device.loops())) {
-            throw new IllegalArgumentException(device.id() + " 仅支持 current / SIM-C6 / " + VERSION + "，loops 应为 1～6");
+            throw new IllegalArgumentException(device.id() + " 仅支持 current / " + VERSION + "，loops 应为 1～6");
         }
         return List.of(Block.C72, Block.C00);
     }

@@ -427,7 +427,7 @@ refresh()
     <button :class="{on:!selected&&list}" @click="home(true)"><ico n="server"/>设备台账</button>
     <button id="admin-nav" @click="manage('site')"><ico n="settings"/>系统管理</button>
   </nav>
-  <div class="headright"><span class="demo">{{station.simulation?'模拟站':'站端'}} · {{enabled?'联调':'采集只读'}}</span>
+  <div class="headright"><span class="demo">{{station.simulation?'模拟站':'正式站'}} · {{enabled?'联调':station.pollingEnabled?'采集只读':'建档停采'}}</span>
     <time>{{time(station.serverTime).slice(11,19)}}</time>
     <button v-if="guest" id="sign-in" @click="prompt()">登录</button>
     <button v-else id="logout" :title="'管理员 · '+account" @click="emit('logout')">退出登录</button>

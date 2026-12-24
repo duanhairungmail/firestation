@@ -25,6 +25,7 @@ export interface Station {
   runId: string
   timeZone: string
   simulation: boolean
+  pollingEnabled: boolean
   operationsEnabled?: boolean
   alarmConfigEnabled?: boolean
   peripheralsEnabled?: boolean

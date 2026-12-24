@@ -2,6 +2,7 @@ package cn.firestation.query;
 
 import cn.firestation.acquisition.*;
 import cn.firestation.station.StationCatalog;
+import cn.firestation.station.ProductionSettings;
 import cn.firestation.storage.*;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,14 +50,17 @@ public final class StationRuntime {
     }
 
     public StationRuntime(StationCatalog catalog, SampleStore writer, NetworkStore network,
-                          Optional<OperationStore> operations, PeripheralStore peripherals,
+                          Optional<OperationStore> operations, PeripheralStore peripherals, ProductionSettings production,
                           @Value("${simulation.bounded-residual:true}") boolean bounded,
                           @Value("${simulation.polling-enabled:true}") boolean polling) {
         this.network = network;
         this.peripherals = peripherals;
         this.operationStore = operations.orElse(null);
-        this.bounded = bounded;
-        this.polling = polling;
+        boolean simulation = catalog.config().simulation();
+        if (!simulation && (operationStore != null || peripherals.enabled()))
+            throw new IllegalStateException("正式站不得接入模拟操作或外设");
+        this.bounded = !simulation || bounded;
+        this.polling = simulation ? polling : production.polling();
         revision = network.revision();
         live = build(catalog, writer, revision, 0);
     }
@@ -84,6 +88,7 @@ public final class StationRuntime {
     }
 
     MonitorQueryService query() { return live.query; }
+    Map<String,MqttTransport.Uplink> uplinks() { return live.mqtt.uplinks(); }
     SimulationOperations operations() { return live.operations; }
     long revision() { return revision; }
     boolean supports(String module) { return live.catalog.modules().contains(module); }
@@ -113,9 +118,14 @@ public final class StationRuntime {
         }
         try {
             var old = live;
+            // 未绑定线路的网关不在读计划里，采集时也禁止通过接口改动通信档案。
+            if (!old.catalog.config().simulation() && polling && Set.of("gateways","buses","devices").contains(kind))
+                throw new ResponseStatusException(CONFLICT, "正式站采集中，请先切回建档模式再修改通信计划");
             var next = new java.util.concurrent.atomic.AtomicReference<Live>();
             var result = network.change(kind, method, id, body, trace, plan -> {
                 if (samePlan(old.catalog, plan.catalog())) return;
+                if (!old.catalog.config().simulation() && polling)
+                    throw new ResponseStatusException(CONFLICT, "正式站采集中，请先切回建档模式再修改通信计划");
                 if (!bounded || !old.polls.status().pausedBuses().isEmpty())
                     throw new ResponseStatusException(CONFLICT, "存储暂停或线路残留上界未确认，无法安全切换计划");
                 int guard = old.catalog.config().buses().stream().mapToInt(b -> old.catalog.timing(b.id()).guardMs()).max().orElse(0);

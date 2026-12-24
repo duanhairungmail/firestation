@@ -35,11 +35,13 @@ public final class MaintenanceStore {
     private final AtomicReference<Settings> snapshot;
     private final String stationId;
     private final int period, expiry;
+    private final boolean simulation;
 
     public MaintenanceStore(SampleStore db, StationCatalog catalog) {
         this.db = db;
         var config = catalog.config();
         stationId = config.id();
+        simulation = config.simulation();
         period = config.periodMs();
         expiry = config.expiryMs();
         snapshot = new AtomicReference<>(new Settings(stationId, 0, new Display(2,8,6,"cards"),
@@ -126,13 +128,15 @@ public final class MaintenanceStore {
             UNION ALL
             SELECT CONCAT('a',event_id),started_at,'运行','系统',CONCAT('采集 · ',reason),bus_id,0,COALESCE(request_id,event_id)
               FROM acquisition_event
+            """;
+    private static final String PERIPHERAL_LOGS = """
             UNION ALL
             SELECT CONCAT('p',issue_id),started_at,'运行','系统',CONCAT('外设 · ',reason),bus_id,0,COALESCE(request_id,issue_id)
               FROM peripheral_issue
             """;
 
     public List<Entry> logs(long from, long to, String type, String keyword, long before, String id, int limit) {
-        String sql = "SELECT * FROM ("+LOGS+") events WHERE logged_at>=? AND logged_at<?";
+        String sql = "SELECT * FROM ("+LOGS+(simulation ? PERIPHERAL_LOGS : "")+") events WHERE logged_at>=? AND logged_at<?";
         var args = new ArrayList<Object>(List.of(from,to));
         if (type != null) {
             sql += " AND category=?";
@@ -161,11 +165,13 @@ public final class MaintenanceStore {
             c.setAutoCommit(false);
             var items = List.of(
                     impact(c, "measurements", day, old.measurements(), draft.measurements(),
-                            "sample_batch.received_at","peripheral_sample.received_at"),
+                            simulation ? new String[]{"sample_batch.received_at","peripheral_sample.received_at"}
+                                    : new String[]{"sample_batch.received_at"}),
                     impact(c, "alarms", day, old.alarms(), draft.alarms(),
-                            "sim_alarm.first_at","meter_alarm.started_at"),
+                            simulation ? new String[]{"sim_alarm.first_at","meter_alarm.started_at"} : new String[0]),
                     impact(c, "logs", day, old.logs(), draft.logs(),
-                            "station_log.logged_at","acquisition_event.started_at","peripheral_issue.started_at"));
+                            simulation ? new String[]{"station_log.logged_at","acquisition_event.started_at","peripheral_issue.started_at"}
+                                    : new String[]{"station_log.logged_at","acquisition_event.started_at"}));
             c.commit();
             return items;
         } catch (SQLException e) { throw unavailable(); }
@@ -174,6 +180,7 @@ public final class MaintenanceStore {
     private static Impact impact(Connection c, String key, LocalDate day, int old, int months, String... sources) throws SQLException {
         var a = day.minusMonths(old);
         var b = day.minusMonths(months);
+        if (sources.length == 0) return new Impact(key,a.toString(),b.toString(),0,0,null);
         long start = a.atStartOfDay().toInstant(ZoneOffset.ofHours(8)).toEpochMilli();
         long end = b.atStartOfDay().toInstant(ZoneOffset.ofHours(8)).toEpochMilli();
         // 每个源表先汇总一行，避免把所有历史时间戳合并到临时表。表名和列名仅来自上面的固定清单。

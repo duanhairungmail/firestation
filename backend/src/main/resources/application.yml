@@ -2,7 +2,7 @@
 logging:
   file:
     name: logs/firestation-${station.id}.log
-# 只监听回环地址。启动必须显式选择一个测试站。
+# 只监听回环地址。启动必须显式选择一个模拟站或 production。
 server:
   address: 127.0.0.1
   port: 18080

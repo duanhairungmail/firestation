@@ -1,0 +1,37 @@
+import {createRequire} from 'node:module'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+
+const require=createRequire(new URL('../../frontend/package.json',import.meta.url))
+const {chromium}=require('playwright-core')
+const {port,password}=JSON.parse(readFileSync(0,'utf8'))
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome'})
+const page=await browser.newPage({viewport:{width:1024,height:768}})
+page.setDefaultTimeout(8000)
+const errors=[]
+page.on('pageerror',e=>errors.push(e.message))
+const click=name=>page.getByRole('button',{name,exact:true}).first().click()
+try {
+  await page.goto('http://127.0.0.1:'+port)
+  await page.getByText('正式站 · 建档停采',{exact:true}).waitFor()
+  await page.click('#admin-nav')
+  await page.fill('#user','admin')
+  await page.fill('#pass',password)
+  await page.click('#login .enter')
+  await click('网关管理')
+  await click('新增网关')
+  assert.equal(await page.inputValue('input[name=key]'),'')
+  await page.fill('input[name=id]','G1')
+  await page.fill('input[name=name]','东侧')
+  await page.fill('input[name=key]','East_01')
+  await page.getByText(/firetopic\/East_01\/up.*firetopic\/East_01\/down/).waitFor()
+  await click('保存')
+  await page.locator('[data-object="G1"]').waitFor()
+  assert.deepEqual(errors,[])
+  console.log('Chrome 1024×768 空站登录、主题预览与新增正式网关通过')
+} catch (e) {
+  await page.screenshot({path:'target/production-failure.png'})
+  throw e
+} finally {
+  await browser.close()
+}

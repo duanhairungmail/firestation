@@ -42,6 +42,7 @@ public final class PollCoordinator {
     private final StationCatalog catalog;
     private final MqttTransport mqtt;
     private final boolean peripheralsEnabled;
+    public boolean pollingEnabled() { return pollingEnabled; }
     public boolean peripheralsEnabled() { return peripheralsEnabled; }
     private final ScheduledExecutorService executor;
     public record LineState(String task, long progressAt, String exitReason, boolean expectedStop,
@@ -91,13 +92,14 @@ public final class PollCoordinator {
         log.info("启动检查通过 station={} mode={} simulation={} database={} schema={} runId={} plans={}",
                 config.id(), config.mode(), config.simulation(), config.database(), config.schema(),
                 runId, catalog.plans().size());
-        executor.scheduleWithFixedDelay(mqtt::ensureConnected, 0, 2, SECONDS);
+        if (config.simulation() || !workers.isEmpty())
+            executor.scheduleWithFixedDelay(mqtt::ensureConnected, 0, 2, SECONDS);
         log.info("采集参数 version={} P={} T={} G={} E={} ms bounded={}", configVersion, config.periodMs(),
                 config.timeoutMs(), config.guardMs(), config.expiryMs(), boundedResidual);
         // 隔离验收时可只建立订阅而不启动定时轮询，便于独立统计 HTTP 查询产生的下行。
         // 此开关仅在启动时读取，不提供通过页面或站内接口启停采集的途径。
         if (pollingEnabled) workers.stream().filter(w -> !w.plans.isEmpty()).forEach(executor::execute);
-        else log.warn("模拟站定时轮询已关闭，保留 MQTT 订阅与只读查询");
+        else log.warn("定时轮询已关闭，保留 MQTT 订阅与只读查询");
     }
 
     public String runId() { return runId; }

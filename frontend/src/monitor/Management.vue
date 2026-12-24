@@ -73,7 +73,7 @@ const current = computed(() => props.module === 'current')
 const networkTab = computed(() => tab.value === 'gateways' || tab.value === 'buses' ||
   tab.value === 'devices' ? tab.value : undefined)
 const installationTab=computed(()=>tab.value==='loops'||tab.value==='locations'?tab.value:undefined)
-const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => (props.station.peripheralsEnabled || (k!=='power' && k!=='io')) && (k !== 'loops' || current.value)))
+const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => (props.station.simulation || k!=='config') && (props.station.peripheralsEnabled || (k!=='power' && k!=='io')) && (k !== 'loops' || current.value)))
 onMounted(() => dialog.value?.showModal())
 
 // 站点计划覆盖整站。按设备编号去重，不能用区块数或首页当前页推算设备总数。
@@ -106,7 +106,7 @@ const preview = computed(() => pending.value[tab.value])
     <span v-else-if="tab==='settings'||tab==='users'||tab==='maintenance'||tab==='audit'" class="blue">全站共用 · UTC+8</span>
     <span v-else-if="tab==='io'||tab==='power'" class="blue">模拟专线 · 只读采集</span>
     <span v-else-if="tab==='config'" class="blue">站端配置 · {{enabled?'模拟联调':'仅配置与预览'}}</span>
-    <span v-else-if="tab==='parameters'" class="blue">模拟站 · 设备读写</span>
+    <span v-else-if="tab==='parameters' && enabled" class="blue">模拟站 · 设备读写</span>
     <span v-else-if="tab!=='site' && !networkTab && !installationTab" class="blue">只读</span>
     <span class="spacer"></span>
     <small class="station-heading" :title="station.name">{{station.name}} · {{labels[module]}}</small>
@@ -150,7 +150,7 @@ const preview = computed(() => pending.value[tab.value])
       </template>
       <template v-else-if="preview">
         <p v-if="tab==='parameters' && device">{{device.name}} · {{device.deviceId}} {{current?' · '+loop+' 路':''}}</p>
-        <p v-if="tab==='parameters'">当前为只读采集站。请从「告警控制联调」入口打开模拟站，登录后可读取和设置设备参数。</p>
+        <p v-if="tab==='parameters'">当前站端未开放设备参数读写。</p>
         <div v-if="'fields' in preview" class="pending-fields">
           <label v-for="name in preview.fields" :key="name">{{name}}<input disabled placeholder="暂未开放"></label>
         </div>

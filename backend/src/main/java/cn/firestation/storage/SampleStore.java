@@ -76,10 +76,11 @@ public final class SampleStore implements SampleWriter {
         try (var session = snapshot()) {
             String product = session.getConnection().getMetaData().getDatabaseProductName();
             if (!station.database().equalsIgnoreCase(product)) throw new IllegalStateException();
+            item = "通信档案表、运行环境及库权限";
             detectProfiles(session);
             var mapper = session.getMapper(SampleMapper.class);
             item = "station 站号、模式、时区、模拟标记和 schema_version=2";
-            if (!new SampleMapper.Site(station.id(), station.mode(), "Asia/Shanghai", 2, 1).equals(mapper.site())) {
+            if (!expectedSite().equals(mapper.site())) {
                 throw new IllegalStateException();
             }
             item = "gateway/bus/device 主题、线路、计时、从站或版本";
@@ -102,16 +103,23 @@ public final class SampleStore implements SampleWriter {
     private void detectProfiles(SqlSession session) throws SQLException {
         hasNetwork = NetworkStore.table(session.getConnection(),"network_change");
         var c = session.getConnection();
-        hasAlarmConfig = NetworkStore.table(c,"alarm_reference") && NetworkStore.table(c,"alarm_rule")
+        hasAlarmConfig = station.simulation() && NetworkStore.table(c,"alarm_reference") && NetworkStore.table(c,"alarm_rule")
                 && NetworkStore.table(c,"alarm_template") && NetworkStore.table(c,"alarm_snapshot");
-        hasLoops = hasNetwork && NetworkStore.table(session.getConnection(),"loop_profile");
+        hasLoops = hasNetwork && NetworkStore.table(c,"loop_profile");
+        if (!station.simulation() && (!hasLoops || NetworkStore.table(c,"sim_alarm")
+                || NetworkStore.table(c,"sim_control") || NetworkStore.table(c,"peripheral_state")))
+            throw new SQLException("生产库缺少通信档案或包含模拟专用表");
+    }
+
+    private SampleMapper.Site expectedSite() {
+        return new SampleMapper.Site(station.id(), station.mode(), "Asia/Shanghai", 2, station.simulation() ? 1 : 0);
     }
 
     // 复用配置事务，校验尚未提交的物理绑定和协议字典。
     void verifyPlan(SqlSession session) throws SQLException {
         detectProfiles(session);
         var mapper = session.getMapper(SampleMapper.class);
-        if (!new SampleMapper.Site(station.id(), station.mode(), "Asia/Shanghai", 2, 1).equals(mapper.site()))
+        if (!expectedSite().equals(mapper.site()))
             throw new IllegalStateException("站点归属或安装模式不一致");
         if (!devices.equals(Set.copyOf(mapper.bindings())) || !loops.equals(Set.copyOf(mapper.loops())))
             throw new IllegalStateException("设备归属不一致");

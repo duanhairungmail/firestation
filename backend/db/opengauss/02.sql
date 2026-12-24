@@ -129,6 +129,7 @@ CREATE TABLE acquisition_event (
 );
 CREATE INDEX event_timeline ON acquisition_event(bus_id,started_at);
 
+-- END COMMON DDL
 -- 只识别三种模拟库名。其他库名触发 NOT NULL，启动校验还会再次核对配置。
 INSERT INTO station (singleton,station_id,mode,zone_id,created_at,schema_version,simulation)
 SELECT 1, CONCAT('K-',m), m, 'Asia/Shanghai', CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)*1000 AS BIGINT), 2, 1

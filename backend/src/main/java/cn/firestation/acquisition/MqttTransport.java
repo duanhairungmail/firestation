@@ -24,8 +24,24 @@ public final class MqttTransport {
     private final AtomicReference<Session> active = new AtomicReference<>();
     private final Map<String, RequestSlot> byTopic = new java.util.LinkedHashMap<>();
     private final Map<String, SimulationChannel> simulationTopics = new HashMap<>();
+    private final Map<String, Uplink> uplinks = new java.util.concurrent.ConcurrentHashMap<>();
+    public record Uplink(long receivedAt, long messages, int bytes, String result) {}
+    public Map<String,Uplink> uplinks() { return Map.copyOf(uplinks); }
+
+    /** 被动核线只保留长度、时间和外层帧检查结果。没有请求上下文时不能判断测点归属。 */
+    private static String envelope(byte[] frame) {
+        if (frame.length < 5 || frame.length > 135) return "LENGTH";
+        int function = Byte.toUnsignedInt(frame[1]);
+        if (function != 3 && function != 4 && function != 131 && function != 132) return "FUNCTION";
+        int count = Byte.toUnsignedInt(frame[2]) / 2;
+        int slave = Byte.toUnsignedInt(frame[0]);
+        if (slave < 1 || slave > 247) return "ADDRESS";
+        if (function < 128 && count == 0) return "LENGTH";
+        return FrameValidator.inspect(slave, function & 127, count, frame).name();
+    }
 
     void bindSimulation(String topic, SimulationChannel receiver) {
+        if (!config.simulation()) throw new IllegalStateException("正式站禁止模拟通道");
         simulationTopics.put(topic, receiver);
     }
     private long generation;
@@ -69,7 +85,7 @@ public final class MqttTransport {
             options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
             client.connect(options);
             for (String topic : byTopic.keySet()) {
-                // QoS 0 是此模拟契约唯一允许的授予等级。0x80 表示 Broker 拒绝。
+                // 本站仅接受 QoS 0。0x80 表示 Broker 拒绝。
                 var token = client.subscribeWithResponse(topic, 0);
                 if (token.getGrantedQos().length != 1 || token.getGrantedQos()[0] != 0) {
                     throw new IllegalStateException(topic + " SUBACK");
@@ -125,6 +141,8 @@ public final class MqttTransport {
         }
 
         void send(Bus bus, ReadPlan plan) throws MqttException {
+            if (!config.simulation() && plan.block().function != 3 && plan.block().function != 4)
+                throw new IllegalStateException("正式站仅允许读寄存器");
             if (current() != this || !bus.id().equals(plan.busId())) {
                 throw new IllegalStateException("会话失效或线路不匹配");
             }
@@ -161,6 +179,11 @@ public final class MqttTransport {
                 return;
             }
             byte[] payload = message.getPayload();
+            if (!config.simulation() && current() == this) {
+                String result = message.isRetained() ? "RETAINED" : envelope(payload);
+                uplinks.compute(topic, (key, last) -> new Uplink(millis,
+                        last == null ? 1 : last.messages() + 1, payload.length, result));
+            }
             // 保留消息可能紧跟 SUBACK 抵达。拒收时不能先放入等待队列，避免被后续请求消费。
             String reason;
             if (message.isRetained()) reason = slot.reject("RETAINED");

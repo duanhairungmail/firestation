@@ -50,7 +50,7 @@ public final class MonitorQueryService {
     public record BlockStatus(String busId, String deviceId, String module, int slave, String block,
                               String profile, List<Integer> loops, String freshSampleId) {}
     public record StationView(String requestTraceId, long serverTime, String stationId, String name, long profileRevision, long networkRevision,
-                              String mode, String timeZone, boolean simulation, boolean operationsEnabled, boolean alarmConfigEnabled, boolean peripheralsEnabled, String runId,
+                              String mode, String timeZone, boolean simulation, boolean pollingEnabled, boolean operationsEnabled, boolean alarmConfigEnabled, boolean peripheralsEnabled, String runId,
                               List<String> modules, String brokerState, String storageState,
                               Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines,
                               Display display) {}
@@ -79,7 +79,7 @@ public final class MonitorQueryService {
                 p.device().loops(), status.fresh().get(p))).toList();
         // 站名来自已提交的档案快照。断库时仍能立即提供采集状态和暂停线路。
         return new StationView(trace, System.currentTimeMillis(), config.id(), name, profileRevision, networkRevision, config.mode(),
-                "Asia/Shanghai", config.simulation(), operationsEnabled, writer instanceof SampleStore db && db.hasAlarmConfig(), coordinator.peripheralsEnabled(), coordinator.runId(), catalog.modules(), broker(status),
+                "Asia/Shanghai", config.simulation(), coordinator.pollingEnabled(), operationsEnabled, writer instanceof SampleStore db && db.hasAlarmConfig(), coordinator.peripheralsEnabled(), coordinator.runId(), catalog.modules(), broker(status),
                 status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines(),display);
     }
 

@@ -64,7 +64,7 @@ public final class CurrentDecoder {
     public static List<Value> decode(ReadPlan plan, Sample sample, int[] words) {
         var block = plan.block();
         var device = plan.device();
-        if (!CurrentReadPlan.blocks(device).contains(block) || !block.name().equals(sample.block())
+        if (!CurrentReadPlan.protocolBlocks(device).contains(block) || !block.name().equals(sample.block())
                 || !plan.busId().equals(sample.busId()) || !device.id().equals(sample.deviceId())
                 || !device.module().equals(sample.module()) || !device.profile().equals(sample.profile())
                 || device.slave() != sample.slaveAddr() || sample.functionCode() != block.function
