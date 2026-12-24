@@ -104,7 +104,13 @@ function managePeripheral(type:Kind) {
   section.value=type==='io'?'io':'power'
 }
 const focusId = ref('')
-const pageSizes = ref({smoke:props.initial.display?.smokeSize??8,current:props.initial.display?.currentSize??6})
+// 现场屏按两列两行起步。只在登录时调整本窗口，手动翻页和修改台数后不随轮询重置。
+const fieldScreen = window.matchMedia('(min-width:981px) and (max-width:1100px)').matches
+const initialSize = (size:number) => fieldScreen ? Math.min(size,4) : size
+const pageSizes = ref({
+  smoke:initialSize(props.initial.display?.smokeSize??8),
+  current:initialSize(props.initial.display?.currentSize??6)
+})
 const pageSize = computed({get:()=>pageSizes.value[module.value],set:n=>pageSizes.value[module.value]=n})
 const status = ref('')
 const current = computed(() => module.value === 'current')
@@ -386,7 +392,7 @@ refresh()
     <button class="warning" @click="alarms('unconfirmed')">未确认 {{snapshot?.unconfirmed??'—'}}</button>
     <button @click="alarms('stats')">告警统计</button>
     <small v-if="station.peripheralsEnabled">电表低压单独统计</small>
-    <span role="status" class="warning" v-if="warning">{{warning}}</span>
+    <span role="status" class="warning" v-if="warning" :title="warning">{{warning}}</span>
     <span class="spacer"></span>
     <span v-if="soundError" role="alert">{{soundError}}</span>
     <button id="sound" :class="{hot:ringing}" :aria-pressed="soundOn" title="本页可见时提醒规则允许、活动且未确认的告警" @click="activate()">{{soundOn?'本机静音':'启用本机声音'}}</button>

@@ -1,4 +1,4 @@
-const {app,BrowserWindow,dialog}=require('electron')
+const {app,BrowserWindow,dialog,screen}=require('electron')
 app.whenReady().then(async()=>{
   const window=new BrowserWindow({width:1440,height:900,minWidth:1000,minHeight:700,backgroundColor:'#070b20',autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
   window.removeMenu()
@@ -15,5 +15,14 @@ app.whenReady().then(async()=>{
     return app.quit()
   }
   window.maximize()
+  // 使用页面的全屏状态，右上角的切换按钮和 Esc 都能退出。
+  const {width,height}=screen.getDisplayMatching(window.getBounds()).size
+  if (width===1024 && height===768) {
+    try {
+      await window.webContents.executeJavaScript('document.documentElement.requestFullscreen()',true)
+    } catch (error) {
+      console.warn('无法进入全屏，保持窗口最大化',error)
+    }
+  }
 }).catch(error=>{console.error(error);app.exit(1)})
 app.on('window-all-closed',()=>app.quit())

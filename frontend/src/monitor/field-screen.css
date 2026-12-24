@@ -1,0 +1,78 @@
+/* 15 寸站端屏。保留导航和读数的字号，先收紧留白，再按可用高度分配卡片和趋势。 */
+@media (min-width:981px) and (max-width:1100px) {
+  .lt.online{--head:46px;--sum:58px;--gap:6px;--pad:10px}
+  .online header,.online main{padding-inline:12px}
+  .online .ops-strip{padding:4px 10px;gap:4px 12px}
+  .online .ops-strip [role=status]{min-width:0;flex:1 1 12em;max-height:3em;overflow:auto;overflow-wrap:anywhere}
+  .online .ops-strip [role=status]+.spacer{display:none}
+  .online .site strong{font-size:18px}
+  .online .site>div{margin-top:1px}
+  .online .stat{padding-block:2px}
+  .online .stat small:first-child{margin-bottom:0}
+  .online .stat b{font-size:23px}
+  .online .supplies button{padding:4px 6px;gap:6px}
+  .online footer{min-height:30px;font-size:12px}
+
+  /* 不用固定偏移量推算列表高度。告警、外设或异常提示增加时，列表内部滚动，翻页仍可用。 */
+  .online main:has(>.work){display:flex;flex-direction:column;height:calc(100vh - var(--head))}
+  .online main:has(>.work)>:not(.work){flex:none}
+  .lt.online main>.work{flex:1;min-height:360px;grid-template-columns:minmax(0,1fr) 302px;grid-template-rows:minmax(0,1fr)}
+  .online .work .matrix,.online .work aside{min-height:0}
+  .online .matrix .deck.device-grid{min-height:0;max-height:none;gap:6px}
+  .online .matrix .deck.count-6{--cols:2;--rows:3}
+  .online .matrix .deck.smoke-grid:not(.count-2){--card-min:198px}
+  .online .matrix .deck .device-card{padding:6px 9px}
+  .online .device-card .signal-line{flex-wrap:nowrap}
+  .online .device-card .signal-line small{flex:none;font-size:12px}
+  .online .device-card .stamps small{font-size:12px}
+  .online .device-card .stamps{column-gap:6px}
+  .online .device-card .status-words small{font-size:12px}
+  .online .matrix .empty{overflow:auto;padding:2em 1em}
+  .online .tools,.online .tools form{gap:5px;font-size:13px}
+  .online .tools :is(.search,select,.primary,.secondary){height:32px;padding-inline:6px}
+  .online .tools .seg{padding:2px}
+  .online .tools .seg button{font-size:13px;padding:4px 6px;gap:3px}
+  .online .tools .search{width:100px}
+  .online .tools .search svg{display:none}
+  .online .pager{gap:3px 8px;font-size:13px}
+  .online .pager button{padding:4px 9px}
+  .online .pager .refrow{flex-basis:100%;justify-content:space-between;gap:4px;font-size:12px}
+  .online .pager .refrow button{padding-block:2px}
+  .online .ledger{padding:6px}
+  .online .ledger :is(td,th){padding:5px 4px;font-size:13px}
+  .online .ledger td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:8em}
+  .online .ledger-loops>div{grid-template-columns:repeat(2,1fr)}
+
+  .online .work aside{grid-template-rows:minmax(0,1.3fr) minmax(0,1fr)}
+  .online .work aside>.box{overflow:auto;padding:8px 10px}
+  .online .live .charttitle{margin:4px 0}
+  .online .live .chartfoot{padding-top:4px}
+  .online .live .plot{min-height:88px;margin-top:3px}
+  .online .alarms>.row{padding-bottom:2px}
+  .online .alarms .event{min-height:43px}
+  .online .event small{margin-top:0;font-size:12px}
+  .online .event .badge{width:32px;height:32px}
+  .online .event>div:nth-child(2) small{white-space:normal;overflow-wrap:anywhere}
+
+  /* 详情保留右侧趋势；测量表和历史明细各自在面板中滚动。 */
+  .online .detail-layout{grid-template-columns:minmax(0,1fr) 302px}
+  .online .detail-layout aside{grid-template-rows:minmax(290px,auto) auto}
+  .online .detail-layout .panel{padding:7px 10px;margin-bottom:var(--gap)}
+  .online .detail-layout .info p{margin:5px 0}
+  .online .detail-layout :is(td,th),.online #records :is(td,th){padding:5px 6px;font-size:13px}
+  .online .detail-layout .bar,.online .toolbar,.online #records .bar{gap:5px 8px;padding:4px 0}
+  .online .detail-layout button:not(.loop-tile),.online .toolbar button,.online #records .bar button{padding:4px 7px}
+  .online .current-overview .loops{margin-top:6px;gap:5px}
+  .online .current-overview .loop-tile{padding:4px;gap:0}
+  .online #records{padding:8px 12px}
+  .online #records :is(input,select){padding:4px;height:32px;font-size:13px}
+  .online #records .metrics>div{padding:5px 8px}
+
+  /* 弹窗标题和关闭按钮留在滚动区域外。 */
+  .online dialog:is(.management,.ops-dialog)[open]{display:flex;flex-direction:column;width:97vw;max-height:96vh}
+  .online .management>.bar,.online .ops-heading{flex:none;padding:7px 12px}
+  .online .management .management-body{grid-template-columns:165px minmax(0,1fr);height:calc(96vh - 56px);min-height:0}
+  .online .management-content,.online .ops-body{padding:10px 12px}
+  .online .management-body .sections{padding:5px}
+  .online .management-body .sections button{padding:6px;font-size:13px}
+}

@@ -43,6 +43,7 @@ node_modules/
 !/backend/tests/floor-ui.mjs
 !/backend/tests/kylin.py
 !/backend/tests/kylin_browser.py
+!/backend/tests/kylin_electron.py
 !/backend/tests/maintenance-ui.mjs
 !/backend/tests/check_launcher.py
 /backend/src/test/**/*
@@ -53,6 +54,7 @@ node_modules/
 !/backend/src/test/java/cn/firestation/query/PartnerSessionTest.java
 /frontend/tests/*
 !/frontend/tests/current.mjs
+!/frontend/tests/field-screen.mjs
 
 # 模拟器的验收脚本、测试用例和临时测试环境，保留模拟网关及配置
 /backend/simulator/acceptance*.py

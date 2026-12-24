@@ -104,7 +104,7 @@ run('read')
             <option v-for="n in pageOptions" :key="n" :value="n">{{n}} 台</option></select></label>
         </div>
         <div class="bar"><button class="active" :disabled="busy||!dirty">保存设置</button>
-          <small>本窗口立即应用，其他窗口下次登录生效。首页临时切换仅影响当前窗口。</small>
+          <small>本窗口立即应用，其他窗口下次登录生效。1024×768 屏幕登录时每页最多 4 台，可在首页临时调整。</small>
         </div>
       </form>
       <div class="panel">

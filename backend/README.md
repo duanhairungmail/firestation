@@ -17,7 +17,7 @@ Java 21 进程从单站安装配置生成读计划，使用独立 MQTT 服务和
 - [知识库验收与测试索引](../../firestation_Base/后端验收与测试/README.md)
 - [环境和依赖](docs/dependencies.md)
 - [阶段 01 原始验证记录](docs/verification.md)
-- [麒麟三模式、openGauss D01～D07 与 MySQL 对照及复测](docs/kylin.md)
+- [麒麟 Chromium 与 Electron 三模式实测、openGauss D01～D07 与 MySQL 对照及复测](docs/kylin.md)
 - [阶段 02 数据模型与原始 MySQL 实测](docs/database-02.md)
 - [MySQL 结构](db/mysql/02.sql)、[openGauss 结构](db/opengauss/02.sql) 和 [公共模拟台账](db/02-seed.sql)
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, _electron as electron } from 'playwright-core'
@@ -26,6 +26,25 @@ try {
   assert.equal(desktop.url(),home)
   assert.equal(await desktop.innerText('#login'),await page.innerText('#login'))
   assert.match(await desktop.innerText('#login'),/站端登录/)
+  await app.close()
+  // 仅替换测试进程的显示器尺寸报告，不改宿主机的分辨率。实际页面尺寸由浏览器用例验证。
+  const entry=join(profile,'field-screen.cjs')
+  await writeFile(entry,`
+    const {app,screen}=require('electron')
+    app.whenReady().then(()=>{
+      screen.getDisplayMatching=()=>({size:{width:1024,height:768}})
+    })
+    require(${JSON.stringify(join(process.cwd(),'electron/main.cjs'))})
+  `)
+  app=await electron.launch({
+    args:['--user-data-dir='+profile,entry],
+    env:{...process.env,FIRE_HTTP_PORT:new URL(home).port},timeout:15000
+  })
+  const field=await app.firstWindow()
+  await field.waitForFunction(()=>document.fullscreenElement===document.documentElement,null,{timeout:6000})
+  await field.keyboard.press('Escape')
+  await field.waitForFunction(()=>!document.fullscreenElement,null,{timeout:6000})
+  console.log('模拟 1024×768 显示器，Electron 自动全屏和 Esc 退出通过')
   console.log('旧书签跳转及浏览器、Electron 正式登录页通过')
 } finally {
   await app?.close()

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkFieldScreen } from './field-screen.mjs'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import { mkdir } from 'node:fs/promises'
@@ -128,6 +129,7 @@ try {
       if(n===6||width===1440) await page.screenshot({path:out+'/current-'+n+'-'+width+'.png'})
     }
   }
+  await checkFieldScreen(page,station,devices)
   assert.deepEqual(errors,[])
   assert.deepEqual(overflow,[],JSON.stringify(overflow))
   console.log('剩余电流五种分页布局、六路与状态字、异常状态、趋势和历史联动通过')

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkFieldScreen } from './field-screen.mjs'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -194,7 +195,7 @@ try {
     await page.selectOption('[aria-label=每页台数]',String(n))
     await page.waitForFunction(n=>document.querySelectorAll('.smoke-card').length===n,n)
     await page.locator('.live .muted[title*="355 个"]').waitFor()
-    for(const [width,height] of [[1440,900],[1280,720],[390,844]]) {
+    for(const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844]]) {
       await page.setViewportSize({width,height})
       const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.smoke-card,.smoke-card .readout')]
         .filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.scrollWidth,el.clientWidth]))
@@ -225,6 +226,7 @@ try {
   await click('退出登录')
   await page.locator('#login').waitFor()
   assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage)),[])
+  await checkFieldScreen(page,station,devices)
   assert.deepEqual(errors,[])
   console.log('正式监测页的采样、筛选、地图、参考线、详情、响应式布局与退出通过')
 } finally {

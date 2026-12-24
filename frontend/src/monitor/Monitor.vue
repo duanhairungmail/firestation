@@ -24,6 +24,16 @@ function expired() { reset('会话已失效，请重新登录') }
 window.addEventListener('station-expired', expired)
 onUnmounted(() => window.removeEventListener('station-expired', expired))
 
+// 桌面端没有浏览器菜单，全屏登录时也要能用键盘退出。弹窗先处理自己的取消操作。
+function exitFullscreen(event: KeyboardEvent) {
+  if (event.key === 'Escape' && document.fullscreenElement && !document.querySelector('dialog[open]')) {
+    event.preventDefault()
+    void document.exitFullscreen()
+  }
+}
+window.addEventListener('keydown', exitFullscreen)
+onUnmounted(() => window.removeEventListener('keydown', exitFullscreen))
+
 async function login() {
   if (busy.value) return
   clearSession()
