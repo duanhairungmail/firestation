@@ -100,7 +100,7 @@ async function load(stack:string[]=[]) {
   }
 }
 function recent(value:number) {
-  const end=Math.floor(props.serverOffset+performance.now())+1
+  const end=Math.floor((props.serverOffset+performance.now())/1000)*1000+1000
   days.value=false
   from.value=time(windowStart(end,value)).replace(' ','T')
   to.value=time(end).replace(' ','T')
@@ -186,8 +186,8 @@ else load()
           <option :value="0">全部回路</option><option v-for="n in loops" :key="n" :value="n">{{n}} 路</option>
         </select>
         <button type="button" :aria-pressed="days" :class="{active:days}" @click="switchRange">按整日</button>
-        <label>{{days?'起始日':'起点'}} <input :type="days?'date':'datetime-local'" :step="days?1:0.001" v-model="from" required></label>
-        <label>{{days?'结束日（含）':'终点（不含）'}} <input :type="days?'date':'datetime-local'" :step="days?1:0.001" v-model="to" required></label>
+        <label>{{days?'起始日':'起点'}} <input :type="days?'date':'datetime-local'" :step="days?1:1" v-model="from" required></label>
+        <label>{{days?'结束日（含）':'终点（不含）'}} <input :type="days?'date':'datetime-local'" :step="days?1:1" v-model="to" required></label>
         <button class="active" :disabled="busy">查询</button>
       </div>
       <div class="bar presets">

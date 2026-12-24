@@ -106,7 +106,7 @@ export const labels: Record<string, string> = {
 
 // 站端接口使用 UTC 毫秒，表单和导出固定按 UTC+8 展示，不受浏览器时区影响。
 export function time(ms: number | null) {
-  return ms == null ? '—' : new Date(ms + 8 * 3600000).toISOString().slice(0,23).replace('T',' ')
+  return ms == null ? '—' : new Date(Math.floor(ms / 1000) * 1000 + 8 * 3600000).toISOString().slice(0,19).replace('T',' ')
 }
 export function devicePath(id: string) {
   return 'devices/' + encodeURIComponent(id) + '/'

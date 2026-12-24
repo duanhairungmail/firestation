@@ -22,7 +22,7 @@ const reasons = {
 // v2 台账限定 Asia/Shanghai。输入也明确按站点的 UTC+8 解释，不受测试机时区影响。
 const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric',
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-const time = ms => ms == null ? '—' : clock.format(ms) + '.' + String(ms % 1000).padStart(3, '0')
+const time = ms => ms == null ? '—' : clock.format(ms)
 const localMs = value => Date.parse(value + '+08:00')
 const show = value => value ?? '—'
 
@@ -161,7 +161,7 @@ const desk = {
     }
 
     // 每页只请求一个测点。批次按接口倒序展示，散点另取副本正序排布。
-    // 07 未提供完整断线区间，故不插值、不连线。横轴按真实毫秒定位，同毫秒样本逐批列于表内。
+    // 07 未提供完整断线区间，故不插值、不连线。横轴按实际采集时间定位，批次逐条列于表内。
     const trend = computed(() => {
       if (view.value !== 'history' || !result.value) return []
       const points = result.value.items.slice().reverse().map(r => {

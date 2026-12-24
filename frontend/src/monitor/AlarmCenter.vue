@@ -159,8 +159,8 @@ const item = computed(()=>detail.value?.alarm)
         <select aria-label="告警设备" v-model="device"><option value="">全站设备</option><option v-for="id in ids" :key="id">{{id}}</option></select>
         <select aria-label="告警回路" v-model="loop" :disabled="!loops.length"><option value="">全部范围</option>
           <option v-for="n in loops" :key="n" :value="String(n)">{{n}} 路</option></select>
-        <label>首次发生 <input aria-label="告警起点" type="datetime-local" step="0.001" v-model="start"></label>
-        <label>至 <input aria-label="告警终点" type="datetime-local" step="0.001" v-model="end"></label>
+        <label>首次发生 <input aria-label="告警起点" type="datetime-local" step="1" v-model="start"></label>
+        <label>至 <input aria-label="告警终点" type="datetime-local" step="1" v-model="end"></label>
         <button class="active">查询</button>
         <button type="button" @click="device=loop=start=end='';load()">重置</button>
       </form>

@@ -90,7 +90,7 @@ class Panel:
 
     def write(self, text):
         self.log.configure(state="normal")
-        self.log.insert("end", datetime.now().strftime("%H:%M:%S.%f")[:-3] + "  " + text + "\n")
+        self.log.insert("end", datetime.now().strftime("%H:%M:%S") + "  " + text + "\n")
         if int(self.log.index("end-1c").split(".")[0]) > 500:
             self.log.delete("1.0", "51.0")
         self.log.see("end")

@@ -7,8 +7,8 @@ import {CanvasRenderer} from 'echarts/renderers'
 use([DataZoomComponent,LineChart,TooltipComponent,LegendComponent,GridComponent,TitleComponent,CanvasRenderer])
 const p=defineProps<{labels:string[],rows:(string|number|null)[][],title?:string,unit:string,samples?:boolean,
  details?:{id:string,quality:string[]}[]}>()
-// 历史横轴按实际时间定位，统一显示站端 UTC+8。同毫秒的批次各自保留编号。
-const stamp=(value:number)=>new Date(value+28800000).toISOString().slice(0,23).replace('T',' ')
+// 历史横轴按实际时间定位，统一显示站端 UTC+8 和秒级时间。
+const stamp=(value:number)=>new Date(Math.floor(value/1000)*1000+28800000).toISOString().slice(0,19).replace('T',' ')
 function sampleTip(item:{seriesName:string,seriesIndex:number,dataIndex:number,value:number[]}) {
  const detail=p.details?.[item.dataIndex]
  return [item.seriesName+'  '+item.value[1]+' '+p.unit+'  '+detail?.quality[item.seriesIndex],

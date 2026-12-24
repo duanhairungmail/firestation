@@ -68,8 +68,8 @@
           <label>测点 <select id="metric" v-model="history.metric" @change="query">
             <option v-for="m in metrics[history.block]" :value="m">{{ names[m] }}</option>
           </select></label>
-          <label>从（含）<input id="from" type="datetime-local" step="0.001" v-model="history.from" @input="query"></label>
-          <label>至（不含）<input id="to" type="datetime-local" step="0.001" v-model="history.to" @input="query"></label>
+          <label>从（含）<input id="from" type="datetime-local" step="1" v-model="history.from" @input="query"></label>
+          <label>至（不含）<input id="to" type="datetime-local" step="1" v-model="history.to" @input="query"></label>
           <select aria-label="每页条数" id="limit" v-model="history.limit" @change="query">
             <option v-for="n in [2,10,20,50,100]" :value="n">每页 {{ n }} 批</option>
           </select>

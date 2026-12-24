@@ -2,7 +2,7 @@
 const $ = selector => document.querySelector(selector)
 const labels = {smokeline:'烟雾', temperature:'温度', humidity:'湿度', voltage:'电压'}
 const states = {UNKNOWN:'缺测', FRESH:'有效', LAST_KNOWN:'上次有效值', STALE:'已过期'}
-const time = ms => new Date(ms).toLocaleString('sv-SE', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', fractionalSecondDigits:3})
+const time = ms => new Date(ms).toLocaleString('sv-SE', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'})
 const format = p => p.value == null ? '缺测' : p.value.toFixed(p.metric === 'smokeline' ? 0 : 2)
 let generation = 0
 let timer

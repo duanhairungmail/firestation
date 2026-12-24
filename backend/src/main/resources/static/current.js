@@ -4,7 +4,7 @@ const metrics = ['totalLeakage','resistiveLeakage','powerFactor','fundamental','
 const labels = ['总漏电流','阻性漏电流','功率因数','基波','3 次','5 次','7 次','9 次']
 const states = {FRESH:'有效', UNKNOWN:'缺测', LAST_KNOWN:'上次有效值', STALE:'已过期'}
 const time = ms => new Date(ms).toLocaleString('sv-SE', {timeZone:'Asia/Shanghai', year:'numeric',
-  month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3})
+  month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})
 const meta = r => r.sampleId ? time(r.receivedAt) + '　' + r.ruleVersion + '　批次 ' + r.sampleId : '暂无采样'
 let generation = 0, batches = [], index = 0
 for(let i=1;i<=6;i++) $('#loop').add(new Option('回路 ' + i,i))
