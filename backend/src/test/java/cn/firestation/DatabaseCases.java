@@ -11,7 +11,7 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 只由 tests/d02.py 传入临时实例端口、一次性凭据与固定上行帧。常规 mvn test 不连接任何数据库。
+ * 由 tests/d02.py 或 tests/kylin.py 传入临时实例端口、一次性凭据与固定上行帧。
  * JDBC 单独开自动提交连接观察结果，防止从写事务自己的缓存中误读“已提交”证据。
  */
 public final class DatabaseCases {
@@ -26,6 +26,9 @@ public final class DatabaseCases {
     private final SampleStore store;
     private final String[] frames;
     private final Statement sql;
+    private static final boolean KYLIN = Boolean.getBoolean("test.kylin");
+    private static final String ENGINE = KYLIN ? "opengauss" : "mysql";
+    private static final String PREFIX = KYLIN ? "K-" : "W-";
 
     private static String id() { return UUID.randomUUID().toString(); }
 
@@ -35,7 +38,7 @@ public final class DatabaseCases {
         var bus = new Bus("L1", "sim-a", 1, "firetopic/sim-a/up", "firetopic/sim-a/down", List.of(
                 new Device("S-A", "smoke", 1, "SMOKE-V15-R1", List.of()),
                 new Device("C-A", "current", 2, "CURRENT-RAW-R1", List.of(1,2,3,4,5,6))));
-        catalog = new StationCatalog(new StationConfig("W-SC", "SC", true, "mysql", "firestation_sim_sc",
+        catalog = new StationCatalog(new StationConfig(PREFIX + "SC", "SC", true, ENGINE, "firestation_sim_sc",
                 port, 11883, 5000, 1200, 500, 15000, List.of(bus)));
         store = new SampleStore(catalog);
     }
@@ -105,7 +108,7 @@ public final class DatabaseCases {
         assertEquals("1", one("SELECT COUNT(*) FROM acquisition_event WHERE reason='REQUEST_CONFLICT'"));
         assertEquals(second.sampleId(), latest("C72").sample().sampleId());
 
-        // 第一条触发器只会命中第二组明细。第二条在全部明细写完、指针即将移动时失败。
+        // 第一次只命中第二组明细。第二次在全部明细写完、指针即将移动时失败。
         rollback("BEFORE INSERT ON sample_value FOR EACH ROW BEGIN IF NEW.scope_no=5 THEN " +
                 "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='detail_abort'; END IF; END", "detail_abort", 3);
         rollback("BEFORE UPDATE ON latest_block FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='pointer_abort'",
@@ -150,6 +153,28 @@ public final class DatabaseCases {
         assertEquals("6",one("SELECT COUNT(*) FROM device_loop WHERE location IS NULL"));
         assertEquals(5, new SampleStore(catalog).maxSequence("C-A","C72"));
         counts("D06", "9/160/4");
+        // 不比较每次生成的 UUID。以业务键排序，逐字节对照双库历史数据。
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (var rows = sql.executeQuery("""
+                SELECT b.device_id,b.block_code,b.block_seq,v.scope_no,v.address,v.metric_key,
+                       v.raw_uint16,v.quality,v.rule_version,b.sent_at,b.received_at,b.raw_frame
+                FROM sample_batch b JOIN sample_value v ON v.sample_id=b.sample_id
+                ORDER BY b.device_id,b.block_code,b.block_seq,v.scope_no,v.address,v.metric_key
+                """)) {
+            int n = 0;
+            while (rows.next()) {
+                for (int i = 1; i <= 11; i++) {
+                    digest.update(rows.getString(i).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    digest.update((byte) 0);
+                }
+                digest.update(rows.getBytes(12));
+                n++;
+            }
+            assertEquals(160, n);
+        }
+        String hash = HexFormat.of().formatHex(digest.digest());
+        System.out.println("D06 SHA256 " + hash);
+        assertEquals("bb18eb99cea54ab73de32b17c990cb433c3f6a7186db4ec5bdfd24f164d5fa09", hash);
 
         // 数据库约束是最后一道防线。直接绕过应用写错归属、越界值或篡改旧版本都必须失败。
         assertThrows(SQLException.class, () -> sql.executeUpdate("UPDATE latest_block SET sample_id='" +
@@ -164,9 +189,14 @@ public final class DatabaseCases {
 
     private void rollback(String ddl, String marker, int seq) throws SQLException {
         var before = latest("C72");
-        sql.execute("CREATE TRIGGER inject " + ddl);
+        // openGauss 在同一写入位置注入命名 CHECK，避免依赖 MySQL 触发器语法。
+        var failed = sample(2,seq,T+5);
+        boolean detail = marker.equals("detail_abort");
+        String table = detail ? "sample_value" : "latest_block";
+        sql.execute(KYLIN ? "ALTER TABLE " + table + " ADD CONSTRAINT " + marker +
+                " CHECK (sample_id <> '" + failed.sampleId() + "'" + (detail ? " OR scope_no<>5" : "") + ")"
+                : "CREATE TRIGGER inject " + ddl);
         try {
-            var failed = sample(2,seq,T+5);
             var error = assertThrows(RuntimeException.class, () -> store.commit(failed));
             assertTrue(error.getMessage().contains(marker), error::getMessage);
             assertNull(store.reconcile(failed));
@@ -174,15 +204,15 @@ public final class DatabaseCases {
             assertEquals(before.values(),latest("C72").values());
             counts("D03-" + marker, "5/103/4");
         } finally {
-            sql.execute("DROP TRIGGER inject");
+            sql.execute(KYLIN ? "ALTER TABLE " + table + " DROP CONSTRAINT " + marker : "DROP TRIGGER inject");
         }
     }
 
-    /** 单独使用 W-S 空库，避免并发批次改变 D01~07 的计数基准。 */
+    /** 单独使用极早期空库，避免并发批次改变 D01~07 的计数基准。 */
     private void race(int port) throws Exception {
         var smoke = catalog.config().buses().getFirst().devices().getFirst();
         var bus = new Bus("L1", "sim-s", 1, "firetopic/sim-s/up", "firetopic/sim-s/down", List.of(smoke));
-        var single = new SampleStore(new StationCatalog(new StationConfig("W-S","S",true,"mysql",
+        var single = new SampleStore(new StationCatalog(new StationConfig(PREFIX + "S","S",true,ENGINE,
                 "firestation_sim_s",port,11883,5000,1200,500,15000,List.of(bus))));
         var ready = new CyclicBarrier(4);
         var low = sample(0,1,T);
@@ -205,13 +235,25 @@ public final class DatabaseCases {
         assertFalse(single.commit(sample(0,2,T+1)).latest());
         assertEquals(high.sampleId(),single.latest(Set.of("S-A")).getFirst().sample().sampleId());
         assertEquals(4,single.history(smoke).size());
-        System.out.println("W-S concurrent first insert, duplicate and late arrival OK");
+        System.out.println(PREFIX + "S concurrent first insert, duplicate and late arrival OK");
     }
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
-        try (Connection db = DriverManager.getConnection("jdbc:mysql://127.0.0.1:" + port + "/firestation_sim_sc",
-                "p01", System.getenv("FIRE_DB_PASSWORD")); var sql = db.createStatement()) {
+        try (Connection db = DriverManager.getConnection("jdbc:" + ENGINE + "://127.0.0.1:" + port + "/firestation_sim_sc",
+                System.getenv("FIRE_DB_USER"), System.getenv("FIRE_DB_PASSWORD")); var sql = db.createStatement()) {
+            var meta = db.getMetaData();
+            System.out.println(meta.getDatabaseProductName() + " " + meta.getDriverVersion());
+            for (int level : List.of(Connection.TRANSACTION_READ_COMMITTED, Connection.TRANSACTION_REPEATABLE_READ)) {
+                db.setTransactionIsolation(level);
+                assertEquals(level, db.getTransactionIsolation());
+            }
+            if (KYLIN) {
+                var duplicate = assertThrows(SQLException.class,
+                        () -> sql.executeUpdate("INSERT INTO station SELECT * FROM station"));
+                assertEquals("23505", duplicate.getSQLState());
+                System.out.println("READ_COMMITTED, REPEATABLE_READ and SQLSTATE 23505 OK");
+            }
             var checks = new DatabaseCases(port,Arrays.copyOfRange(args,1,args.length),sql);
             checks.run();
             checks.race(port);

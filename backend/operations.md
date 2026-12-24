@@ -42,7 +42,7 @@
 
 按 [后端构建](README.md) 生成 JAR，并准备 [模拟器依赖](simulator/README.md) 中的 EMQX 压缩包、paho、MySQL、Python 和 tkinter。联调入口使用 backend/target 下的本机缓存，不修改常驻服务。测试时使用 `.\告警控制联调.cmd --test`，不打开面板。
 
-若使用自建模拟库，先选定对应库，在原有建表和种子脚本之后执行一次 [04-simulation.sql](db/04-simulation.sql)。两线站另需 [03-line2.sql](db/03-line2.sql)。运行账号的逐表授权见 [lab.py](simulator/lab.py) 的 _runtime_grants。一个站库只运行一个后端实例。启动不会自动升级已有库。MySQL 已联调，openGauss 未运行验证。
+若使用自建模拟库，先选定对应库，在原有建表和种子脚本之后执行一次 [04-simulation.sql](db/04-simulation.sql)。两线站另需 [03-line2.sql](db/03-line2.sql)。运行账号的逐表授权见 [lab.py](simulator/lab.py) 的 _runtime_grants。一个站库只运行一个后端实例。启动不会自动升级已有库。MySQL 已联调，[openGauss 三模式验证](docs/kylin.md)已覆盖新库建表及只读采集，完整告警控制仍待联调。
 
 ## 自动化回归
 

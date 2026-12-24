@@ -35,14 +35,14 @@ def packet(conn):
     return kind, take(size)
 
 
-def subscribe(listener, client):
+def subscribe(listener, client, *, up=UP):
     conn, _ = listener.accept()
     conn.settimeout(6)
     kind, body = packet(conn)
     assert kind == 0x10 and body[7] == 2  # clean session，无遗嘱
     conn.sendall(bytes.fromhex('20020000'))
     kind, body = packet(conn)
-    assert kind == 0x82 and body[4:] == UP + b'\x00'
+    assert kind == 0x82 and body[4:] == up + b'\x00'
     assert client.call('station')['brokerState'] == 'OFFLINE'
     conn.sendall(b'\x90\x03' + body[:2] + b'\x00')
     wait_for(lambda: client.call('station')['brokerState'] == 'SUBSCRIBED')
@@ -50,13 +50,13 @@ def subscribe(listener, client):
     return conn
 
 
-def exchange(conn, index, response, retained=False, *, before_reply=None):
+def exchange(conn, index, response, retained=False, *, before_reply=None, up=UP, down=DOWN):
     kind, payload = packet(conn)
-    assert kind == 0x30 and payload == len(DOWN).to_bytes(2) + DOWN + bytes.fromhex(REQUESTS[index])
+    assert kind == 0x30 and payload == len(down).to_bytes(2, 'big') + down + bytes.fromhex(REQUESTS[index])
     # D07 需要区分发送前读库失败和已发出请求的提交失败。下行逐字核实后才注入断库。
     if before_reply is not None:
         before_reply()
-    data = len(UP).to_bytes(2) + UP + bytes.fromhex(response)
+    data = len(up).to_bytes(2, 'big') + up + bytes.fromhex(response)
     size = len(data)
     length = bytes([size]) if size < 128 else bytes([size % 128 + 128, size // 128])
     conn.sendall(bytes([0x31 if retained else 0x30]) + length + data)

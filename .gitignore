@@ -39,6 +39,8 @@ node_modules/
 !/backend/tests/partner.py
 !/backend/tests/power-ui.mjs
 !/backend/tests/maintenance.py
+!/backend/tests/kylin.py
+!/backend/tests/kylin_browser.py
 !/backend/tests/maintenance-ui.mjs
 !/backend/tests/check_launcher.py
 /backend/src/test/**/*
@@ -98,6 +100,7 @@ replay_pid*
 /docs/
 /backend/docs/*
 !/backend/docs/partner-v11.md
+!/backend/docs/kylin.md
 
 # 本地归档
 *.zip

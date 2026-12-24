@@ -17,7 +17,8 @@ Java 21 进程从单站安装配置生成读计划，使用独立 MQTT 服务和
 - [知识库验收与测试索引](../../firestation_Base/后端验收与测试/README.md)
 - [环境和依赖](docs/dependencies.md)
 - [阶段 01 原始验证记录](docs/verification.md)
-- [阶段 02 数据模型、D01～D07 实测和麒麟待验清单](docs/database-02.md)
+- [麒麟三模式、openGauss D01～D07 与 MySQL 对照及复测](docs/kylin.md)
+- [阶段 02 数据模型与原始 MySQL 实测](docs/database-02.md)
 - [MySQL 结构](db/mysql/02.sql)、[openGauss 结构](db/opengauss/02.sql) 和 [公共模拟台账](db/02-seed.sql)
 
 ## 在本机复现
@@ -89,7 +90,7 @@ GRANT SELECT, INSERT ON firestation_sim_sc.station_profile TO 'station_sc'@'loca
 
 - 登录后 `GET /api/v1/station/profile` 返回 stationId、revision、fields、updatedAt 和 updatedBy。首次读取版本为 0。请求号和服务端时间取响应头。
 - `PUT /api/v1/station/profile` 只提交原 stationId、原 revision 和完整 fields。name、code 必填，address、server、mqtt、user 未配置时传空字符串。平台地址可用主机和端口，服务器支持 HTTP(S)，MQTT 支持 tcp、ssl、mqtt、mqtts、ws、wss。禁止附带认证信息、查询串或片段。保存成功返回新版本，409 时重新读取并核对差异，503 时保留草稿并核实写入结果。
-- 运行 `python -B -X utf8 tests/integration.py` 可验证网页与桌面端同步、重启、并发写入、站点隔离和档案故障。已用 MySQL 测试，openGauss 待验证。
+- 运行 `python -B -X utf8 tests/integration.py` 可验证网页与桌面端同步、重启、并发写入、站点隔离和档案故障。已用 MySQL 测试。openGauss 已核对档案保存、版本冲突和同库重启，完整双端测试待验。
 
 ### 通信档案
 

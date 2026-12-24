@@ -36,8 +36,8 @@ def wait_for(check, timeout=20):
     raise TimeoutError(check)
 
 
-def _runtime_grants(secrets_by_mode):
-    """按表生成运行账号授权，避免库名下划线被当作通配符。"""
+def _runtime_grants(secrets_by_mode, *, opengauss=False):
+    """双库共用逐表权限。openGauss 使用当前库的 public 模式。"""
     config_tables = ('station', 'device', 'bus', 'gateway', 'device_loop', 'point_definition')
     runtime_tables = ('sample_batch', 'sample_value', 'latest_block', 'acquisition_event',
                       'sim_alarm', 'sim_alarm_log', 'sim_control', 'station_profile', 'network_change', 'loop_profile',
@@ -46,8 +46,10 @@ def _runtime_grants(secrets_by_mode):
                       'station_settings', 'station_log')
     grants = []
     for mode, secret in secrets_by_mode.items():
-        user = f"'station_{mode}'@'localhost'"
-        grants.append(f"CREATE USER {user} IDENTIFIED BY '{secret}';")
+        user = f"station_{mode}" if opengauss else f"'station_{mode}'@'localhost'"
+        schema = 'public' if opengauss else f'firestation_sim_{mode}'
+        if not opengauss:
+            grants.append(f"CREATE USER {user} IDENTIFIED BY '{secret}';")
         for table in config_tables + runtime_tables:
             rights = 'SELECT'
             if table in runtime_tables:
@@ -74,7 +76,7 @@ def _runtime_grants(secrets_by_mode):
                 rights += ', UPDATE (active_key,last_at,occurrences,last_batch,last_frame,confirmed_at,confirmed_by,recovered_at)'
             if table == 'sim_control':
                 rights += ', UPDATE (finished_at,outcome,response_frame)'
-            grants.append(f"GRANT {rights} ON firestation_sim_{mode}.{table} TO {user};")
+            grants.append(f"GRANT {rights} ON {schema}.{table} TO {user};")
     return '\n'.join(grants)
 
 
@@ -215,13 +217,16 @@ def station_archive():
 
 
 @contextlib.contextmanager
-def app(db_port, mqtt_port, mode='sc', failure=None, *, extra=(), name=None, period=2000):
+def app(db_port, mqtt_port, mode='sc', failure=None, *, extra=(), name=None, period=2000, drivers=None):
     http_port = port()
     # 仅回归任务使用独立产物，两个正常启动入口仍使用默认站端。
     checking = os.getenv('FIRE_SIM_CHECK') == '1'
     archive = TARGET / 'firestation-check.jar' if checking else station_archive()
     station_log = TARGET / ('station-check.log' if checking else 'station-test.log')
-    args = [JAVA, '-jar', archive, '--spring.profiles.active=w-' + mode,
+    launch = ['-jar', archive] if drivers is None else [
+        f'-Dloader.path={drivers}', '-cp', archive, 'org.springframework.boot.loader.launch.PropertiesLauncher']
+    profile = ('w-' if drivers is None else 'k-') + mode
+    args = [JAVA, *launch, '--spring.profiles.active=' + profile,
             f'--station.db-port={db_port}', f'--station.broker-port={mqtt_port}', f'--server.port={http_port}',
             f'--station.period-ms={period}', f'--logging.file.name={station_log}']
     args.extend(extra)
