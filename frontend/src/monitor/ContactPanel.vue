@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode}=useCodes()
 import {computed,onUnmounted,ref} from 'vue'
 import {labels,message,request,time,type Module,type Station} from './api'
 import {inventory,type Inventory} from './network'
@@ -116,7 +118,7 @@ const points=computed(()=>mapping.value==='申弘'
       <div v-if="!preview" class="choices">
         <label v-for="c in choices" :key="key(c)">
           <input type="checkbox" v-model="selected" :value="key(c)" :disabled="busy||(!c.enabled&&!selected.includes(key(c)))">
-          {{c.deviceId}} · {{c.name}}{{c.enabled?'':'（停用）'}}
+          {{deviceCode(c.deviceId)}} · {{c.name}}{{c.enabled?'':'（停用）'}}
         </label>
       </div>
       <div v-else class="review"><p>当前　{{list(config.links)}}</p><strong>保存后　{{list(preview.links)}}</strong></div>

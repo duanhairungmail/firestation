@@ -5,10 +5,10 @@ export interface Circuit {
   startPoint:string, endPoint:string, model:string, specification:string
 }
 export const circuitFields = {alias:'回路别名',location:'安装位置',startPoint:'起点',endPoint:'终点',model:'线缆型号',specification:'规格'}
-export interface Gateway { id:string, name:string, key:string, up:string, down:string }
-export interface Line { id:string, name:string, gatewayId:string, port:number, timeoutMs:number, guardMs:number }
+export interface Gateway { id:string, code:string, name:string, key:string, up:string, down:string }
+export interface Line { id:string, code:string, name:string, gatewayId:string, port:number, timeoutMs:number, guardMs:number }
 export interface Equipment {
-  id:string, name:string, busId:string, slave:number, enabled:boolean, module:Module, profile:string, loops:Circuit[],
+  id:string, code:string, name:string, busId:string, slave:number, enabled:boolean, module:Module, profile:string, loops:Circuit[],
   createdRevision:number, history:boolean, activeAlarm:boolean, location:string, manufacturer:string, model:string,
   owner:string, phone:string, siteAddress:string, remarks:string, sort:number
 }
@@ -46,8 +46,14 @@ export const tasks:Record<string,string> = {
 export function lineFor(data:Inventory, busId:string) {
   return data.buses.find(b=>b.id===busId)
 }
-export function binding(row:Item) {
+export function gatewayCode(data:Inventory, id?:string) {
+  return data.gateways.find(g=>g.id===id)?.code ?? id
+}
+export function busCode(data:Inventory|undefined, id:string) {
+  return data && lineFor(data,id)?.code || id
+}
+export function binding(data:Inventory,row:Item) {
   if ('key' in row) return row.key
-  if ('gatewayId' in row) return row.gatewayId+' / 端口 '+row.port+' · 超时 '+row.timeoutMs+' ms · 隔离 '+row.guardMs+' ms'
-  return row.busId+' / 从站 '+row.slave+(row.enabled?(row.module==='current'?' · C72、C00 · 六回路':' · S01、S14'):' · 停用')
+  if ('gatewayId' in row) return gatewayCode(data,row.gatewayId)+' / 端口 '+row.port+' · 超时 '+row.timeoutMs+' ms · 隔离 '+row.guardMs+' ms'
+  return busCode(data,row.busId)+' / 从站 '+row.slave+(row.enabled?(row.module==='current'?' · C72、C00 · 六回路':' · S01、S14'):' · 停用')
 }

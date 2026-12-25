@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode}=useCodes()
 import { computed, defineAsyncComponent, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { devicePath, labels, message, request, time, type Frame, type Point } from './api'
 import { csvRows, downloadCsv, downloadParts } from './csv'
@@ -123,12 +125,12 @@ watch([key,loop],()=>{
 })
 function filename(q:Snapshot['query'],suffix:string) {
   const scope=q.block==='C72'?(q.scopes.length===1?q.scopes[0]+'路-':'六路-'):''
-  return q.device+'-'+scope+titles[q.key]+'-'+time(q.begin).slice(0,10)+'-'+suffix+'.csv'
+  return deviceCode(q.device)+'-'+scope+titles[q.key]+'-'+time(q.begin).slice(0,10)+'-'+suffix+'.csv'
 }
 function exportPage() {
   const q=query.value!
   const range='第'+cursors.value.length+'页'
-  downloadCsv(filename(q,range),[header(q),...csvData(q,rows.value,range)])
+  downloadCsv(filename(q,range),[header(q),...csvData(q,rows.value,range,deviceCode(q.device))])
 }
 // 重新沿原快照读取，核对总批数与点位后才生成下载。取消或离开页面时丢弃未完成的内容。
 async function run(exporting:boolean) {
@@ -144,7 +146,7 @@ async function run(exporting:boolean) {
   try {
     await scan(snap,signal,(chunk,offset)=>{
       result.add(chunk,offset)
-      if (exporting) parts.push(new Blob(['\r\n',csvRows(csvData(q,chunk,'完整区间'))]))
+      if (exporting) parts.push(new Blob(['\r\n',csvRows(csvData(q,chunk,'完整区间',deviceCode(q.device)))]))
       progress.value=offset+chunk.length/q.scopes.length
     })
     signal.throwIfAborted()
@@ -263,7 +265,7 @@ else load()
     </div>
     <dialog ref="dialog" @close="selected=undefined">
       <template v-if="selected">
-        <div class="bar"><h3>批次核对 · {{device}} {{selected.scope?selected.scope+' 路':''}}</h3>
+        <div class="bar"><h3>批次核对 · {{deviceCode(device)}} {{selected.scope?selected.scope+' 路':''}}</h3>
           <span class="spacer"></span><button @click="dialog?.close()">关闭</button></div>
         <p>{{time(selected.batch.receivedAt)}} · {{block}} · {{selected.batch.ruleVersion}}</p>
         <p>批次 {{selected.batch.sampleId}}<br>采集请求 {{selected.batch.requestId}}<br>地址与原始字 {{selected.words}}</p>

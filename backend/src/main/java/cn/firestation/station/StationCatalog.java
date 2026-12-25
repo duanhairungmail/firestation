@@ -111,7 +111,7 @@ public final class StationCatalog {
         return port > 0 && port <= 65535;
     }
 
-    private static boolean validId(String id) {
+    public static boolean validId(String id) {
         return id != null && id.matches("[A-Z0-9][A-Z0-9_-]{0,31}");
     }
 

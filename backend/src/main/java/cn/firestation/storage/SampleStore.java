@@ -261,7 +261,7 @@ public final class SampleStore implements SampleWriter {
     @Override public DevicePage devices(String module, String keyword, String after, int limit) {
         try (var session = snapshot()) {
             var mapper = session.getMapper(SampleMapper.class);
-            var rows = mapper.devices(module, keyword, after, limit + 1, disabled);
+            var rows = mapper.devices(module, keyword, after, limit + 1, disabled, hasNetwork);
             if (rows.isEmpty()) return new DevicePage(List.of(), List.of(), null);
             boolean more = rows.size() > limit;
             if (more) rows = rows.subList(0, limit);

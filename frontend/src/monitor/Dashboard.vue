@@ -22,7 +22,9 @@ import { alarmName, scope, smokeLevels, states, useOperations, useSound, type Al
 
 const props = defineProps<{initial: Station,account?:string,entry?:Entry}>()
 const emit = defineEmits<{ login:[entry:Entry], logout: [], changed: [] }>()
+import {provideCodes} from './displayCodes'
 const station = ref(props.initial)
+const {deviceCode,lineCode}=provideCodes(id=>station.value.deviceCodes?.[id]??id,id=>station.value.busCodes?.[id]??id)
 function applyProfile(profile: StationProfile) {
   if (profile.stationId !== station.value.stationId || profile.revision < station.value.profileRevision) return
   station.value = {...station.value, name: profile.fields.name, profileRevision: profile.revision}
@@ -51,7 +53,7 @@ const center = ref<{view:View, device:string, alarmId?:string}>()
 const controls = ref<Device>()
 const warning = computed(()=>{
   if (!ready.value) return (ops.error.value || '告警状态待核') + (snapshot.value?'，保留上次告警':'')
-  return snapshot.value?.status.filter(s=>s.state!=='VALID').map(s=>s.deviceId+' '+(states[s.state]||s.state)).join('、') || ''
+  return snapshot.value?.status.filter(s=>s.state!=='VALID').map(s=>deviceCode(s.deviceId)+' '+(states[s.state]||s.state)).join('、') || ''
 })
 const liveDialog=ref<HTMLDialogElement>()
 const liveDevice=ref('')
@@ -352,7 +354,7 @@ const loop = computed(()=>focus.value?loopFor(focus.value):1)
 const entries = computed(()=>shown.value.flatMap(d=>d.blocks.map(b=>({d,b})))
   .sort((a,b)=>(b.b.reading.receivedAt??0)-(a.b.reading.receivedAt??0)))
 const latestEvents = computed(()=>[...(snapshot.value?.active??[])].sort((a,b)=>b.firstAt-a.firstAt).slice(0,3))
-const eventLabel = (a:Alarm)=>devices.value.find(d=>d.deviceId===a.deviceId)?.name || a.deviceId
+const eventLabel = (a:Alarm)=>devices.value.find(d=>d.deviceId===a.deviceId)?.name || deviceCode(a.deviceId)
 const stats = computed(()=>{
   function metric(key:string,title:string,icon:string,color:string) {
     const n = devices.value.filter(d=>matches(d,key)).length
@@ -473,7 +475,7 @@ refresh()
       <ico n="right"/>
     </button>
   </div>
-  <div v-if="station.storageState==='PAUSED'" class="warning">存储暂停 {{station.pausedBuses.join('、')}}</div>
+  <div v-if="station.storageState==='PAUSED'" class="warning">存储暂停 {{station.pausedBuses.map(lineCode).join('、')}}</div>
   <div v-if="error && !records" role="alert">{{error}}　{{guest?'正在自动重试':'自动刷新已暂停'}}，已有读数仅供核对。</div>
   <div :class="{work:!selected}">
     <section :class="{matrix:!selected}">
@@ -497,8 +499,8 @@ refresh()
         <button v-if="records" @click="records=undefined">返回详情</button>
         <button v-else @click="home(list)">返回首页</button>
         <button v-if="!records && mapContext?.selected.startsWith(selected+'/')" @click="manage('map')">返回平面图</button>
-        <strong>{{detail?.name}} · {{selected}}</strong>
-        <span v-if="detail">{{detail.busId}} / 从站 {{detail.slaveAddr}}</span>
+        <strong>{{detail?.name}} · {{deviceCode(selected)}}</strong>
+        <span v-if="detail">{{lineCode(detail.busId)}} / 从站 {{detail.slaveAddr}}</span>
         <template v-if="records && records!=='frames'">
           <span class="spacer"></span>
           <button @click="manage('stats')">设备统计</button>
@@ -599,7 +601,7 @@ refresh()
             :offline="info(detail).offline" @loop="selectCard(detail,$event)" @metric="trendMetric=$event" @history="historyForFocus"/>
             <section class="box info"><h2>终端信息</h2>
               <p>站点　{{station.name}}</p><p>模块　{{labels[module]}}</p>
-              <p>总线　{{detail.busId}}　/　从站 {{detail.slaveAddr}}</p>
+              <p>总线　{{lineCode(detail.busId)}}　/　从站 {{detail.slaveAddr}}</p>
               <p>整机位置　{{detail.location||'未定位'}}</p>
               <p v-if="!guest">安装地址　{{detail.siteAddress||'未配置'}}</p>
               <template v-if="circuit">
@@ -619,7 +621,7 @@ refresh()
         <div class="bar"><h2>设备台账</h2><button @click="manage('devices')">管理设备</button></div>
         <table><thead><tr><th>设备名称</th><th>编号</th><th>整机位置</th><th>总线 / 从站</th><th>{{current?'总泄漏电流（原始字）':'热释离子数'}}</th><th>通信</th><th>采集时效</th><th>操作</th></tr></thead>
           <tbody><tr v-for="d in shown" :key="d.deviceId" :class="{picked:d===focus}" @click="selectCard(d)">
-            <td>{{d.name}}<div v-if="enabled" :class="{hot:events(d.deviceId).length}">{{deviceSummary(d.deviceId)}}</div></td><td>{{d.deviceId}}</td><td class="install-text" :title="d.location">{{d.location||'未定位'}}</td><td>{{d.busId}} / {{d.slaveAddr}}</td>
+            <td>{{d.name}}<div v-if="enabled" :class="{hot:events(d.deviceId).length}">{{deviceSummary(d.deviceId)}}</div></td><td>{{deviceCode(d.deviceId)}}</td><td class="install-text" :title="d.location">{{d.location||'未定位'}}</td><td>{{lineCode(d.busId)}} / {{d.slaveAddr}}</td>
             <td v-if="!current">{{info(d).point?.value??'—'}} {{info(d).point?.unit}}</td>
             <td v-else class="ledger-loops"><div>
               <button v-for="c in info(d).circuits" :key="c.loopNo" :class="{hot:c.limit,picked:d===focus&&c.loopNo===loop}"
@@ -656,7 +658,7 @@ refresh()
         <div class="row"><h2>最新活动事件</h2><span class="fill"></span><button class="link" @click="alarms('history')">全部事件 <ico n="right"/></button></div>
         <button class="event" v-for="a in latestEvents" :key="a.alarmId" @click="alarms('active','',a.alarmId)">
           <span class="badge" :class="a.type.startsWith('FAULT_')?'gold':'red'"><ico n="warning"/></span>
-          <div><b :title="a.deviceId">{{eventLabel(a)}}</b><small>{{scope(a)}} · {{alarmName(a)}}</small></div>
+          <div><b :title="deviceCode(a.deviceId)">{{eventLabel(a)}}</b><small>{{scope(a)}} · {{alarmName(a)}}</small></div>
           <span class="fill"></span><div class="right"><time :title="time(a.firstAt)">{{time(a.firstAt).slice(11,19)}}</time>
             <small :class="a.confirmedAt?'green':'gold'">{{a.confirmedAt?'已确认':'待确认'}}</small></div>
         </button>
@@ -685,7 +687,7 @@ refresh()
 </main>
 <dialog v-if="guest && enabled" ref="liveDialog" class="ops-dialog" aria-label="活动告警">
   <div class="bar ops-heading">
-    <h2>活动告警</h2><small>{{liveDevice||'全站设备'}} · 未登录</small><span class="spacer"></span>
+    <h2>活动告警</h2><small>{{deviceCode(liveDevice)||'全站设备'}} · 未登录</small><span class="spacer"></span>
     <button @click="liveDialog?.close();alarms('history',liveDevice)">历史与确认</button>
     <button autofocus @click="liveDialog?.close()">关闭</button>
   </div>
@@ -693,7 +695,7 @@ refresh()
     <p v-if="warning" class="warning">{{warning}}</p>
     <table v-if="liveEvents.length"><thead><tr><th>首次发生</th><th>设备 / 范围</th><th>类型</th><th>状态</th><th>操作</th></tr></thead>
       <tbody><tr v-for="a in liveEvents" :key="a.alarmId">
-        <td>{{time(a.firstAt)}}</td><td>{{a.deviceId}} · {{scope(a)}}</td><td>{{alarmName(a)}}</td>
+        <td>{{time(a.firstAt)}}</td><td>{{deviceCode(a.deviceId)}} · {{scope(a)}}</td><td>{{alarmName(a)}}</td>
         <td>{{a.confirmedAt?'已确认':'待确认'}}</td>
         <td><button @click="liveDialog?.close();locate(a)">查看设备</button>
           <button @click="liveDialog?.close();alarms('active',a.deviceId,a.alarmId)">详情与确认</button></td>

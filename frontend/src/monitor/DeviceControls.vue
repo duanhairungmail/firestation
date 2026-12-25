@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode,lineCode}=useCodes()
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { devicePath, message, time, type Device } from './api'
 import { operation, parameters, settingResults, states, type Receipt, type ResultPage } from './operations'
@@ -100,7 +102,7 @@ async function query(id:string, action:string) {
     <button autofocus :disabled="busy" @click="dialog?.close()">关闭</button>
   </div>
   <div class="ops-body">
-    <div class="bar"><h3>{{device.name}} · {{device.deviceId}}</h3>{{device.busId}} / 从站 {{device.slaveAddr}}
+    <div class="bar"><h3>{{device.name}} · {{deviceCode(device.deviceId)}}</h3>{{lineCode(device.busId)}} / 从站 {{device.slaveAddr}}
       <b :class="state==='VALID'?'FRESH':'warning'">{{states[state] || state}}</b>
     </div>
     <small>指令作用于整台模拟设备。设备消音与本机声音独立。回执不代表告警已确认或已恢复。</small>
@@ -108,7 +110,7 @@ async function query(id:string, action:string) {
       <button v-for="k in supported" :key="k" :data-action="k" :disabled="!canSend" :class="{active:selected===k}" @click="selected=k">{{actions[k]}}</button>
     </div>
     <div class="bar review" v-if="selected">
-      <strong>确认向 {{device.deviceId}} 整机发送“{{actions[selected]}}”？</strong>
+      <strong>确认向 {{deviceCode(device.deviceId)}} 整机发送“{{actions[selected]}}”？</strong>
       <span v-if="selected==='RESET'">将停止测试并解除设备消音。</span>
       <span v-if="selected==='CLEAR'">覆盖全部回路，模拟越限需单独恢复。</span>
       <span v-if="['TEST_FIRE','TEST_FAULT'].includes(selected)">将产生模拟异常。</span>

@@ -101,7 +101,7 @@ public final class StationController {
             return Map.of("stationId",profile.stationId(),"name",profile.fields().name());
         var info = runtime.query().station(trace,profile.fields().name(),profile.revision(),runtime.revision(),maintenance.current().display());
         var devices = network.inventory().devices().stream().filter(d -> d.enabled() && runtime.supports(d.module()))
-                .map(d -> Map.of("deviceId",d.id(),"name",d.name(),"module",d.module())).toList();
+                .map(d -> Map.of("deviceId",d.id(),"code",d.code(),"name",d.name(),"module",d.module())).toList();
         return Map.of("stationId",info.stationId(),"name",info.name(),"serverTime",info.serverTime(),
                 "modules",info.modules(),"devices",devices,"operationsEnabled",info.operationsEnabled(),
                 "peripheralsEnabled",info.peripheralsEnabled(),"plans",info.plans().stream()
@@ -133,9 +133,15 @@ public final class StationController {
         String trace = parameters(request);
         var profile = profiles.current();
         var info = runtime.query().station(trace,profile.fields().name(),profile.revision(),runtime.revision(),maintenance.current().display());
+        // 公开屏显只包含已启用设备的业务编号。
+        var visibleCodes = new java.util.HashMap<String,String>();
+        for (var plan : info.plans()) {
+            var code = info.deviceCodes().get(plan.deviceId());
+            if (code != null) visibleCodes.put(plan.deviceId(),code);
+        }
         return new MonitorQueryService.StationView(trace,info.serverTime(),info.stationId(),info.name(),info.profileRevision(),
                 info.networkRevision(),info.mode(),info.timeZone(),info.simulation(),info.pollingEnabled(),info.operationsEnabled(),false,false,
-                info.runId(),info.modules(),info.brokerState(),info.storageState(),info.pausedBuses(),info.plans(),info.lines(),info.display());
+                info.runId(),info.modules(),info.brokerState(),info.storageState(),info.pausedBuses(),info.plans(),info.lines(),info.display(),visibleCodes,info.busCodes());
     }
 
     @GetMapping("/live/devices")
@@ -250,7 +256,7 @@ public final class StationController {
         if (id == null) return kind.equals("gateways") ? data.gateways() : data.buses();
         Object item = switch (kind) {
             case "gateways" -> data.gateways().stream().filter(g -> g.id().equals(id)).findFirst()
-                    .map(g -> Map.of("id", g.id(), "name", g.name(), "key", g.key(), "up", g.up(), "down", g.down(),
+                    .map(g -> Map.of("id", g.id(), "code", g.code(), "name", g.name(), "key", g.key(), "up", g.up(), "down", g.down(),
                             "buses", data.buses().stream().filter(b -> b.gatewayId().equals(id)).toList()))
                     .orElse(null);
             case "buses" -> data.buses().stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);

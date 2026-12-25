@@ -167,9 +167,9 @@ export function header(q:Query) {
   return q.metrics.length===1 ? [...start,...fields,...meta,...extra,...end] :
     [...start,...meta,...q.metrics.flatMap(m=>[...fields,...extra].map(f=>labels[m]+'·'+f)),...end]
 }
-export function csvData(q:Query,rows:Row[],range:string) {
+export function csvData(q:Query,rows:Row[],range:string,code=q.device) {
   return rows.map(({batch:b,scope,points,words,trace})=>{
-    const start=[q.device,q.block,scope||'',titles[q.key],time(q.begin),time(q.end),trace,time(b.receivedAt)]
+    const start=[code,q.block,scope||'',titles[q.key],time(q.begin),time(q.end),trace,time(b.receivedAt)]
     const meta=[b.sampleId,b.ruleVersion,words]
     const end=[b.requestId,b.blockSeq,range]
     const detail=(p:Point)=>[p.quality,p.source,p.legacyShort]

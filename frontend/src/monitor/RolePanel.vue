@@ -11,6 +11,8 @@ import OperatorPower from './OperatorPower.vue'
 
 const props=defineProps<{user:Identity,station:Workspace,entry?:Entry}>()
 const emit=defineEmits<{logout:[]}>()
+import {provideCodes} from './displayCodes'
+const {deviceCode}=provideCodes(id=>props.station.devices.find(d=>d.deviceId===id)?.code??id)
 const audit=props.user.role==='audit'
 const offset=props.station.serverTime-performance.now()
 const module=ref<Module>(props.entry?.module ?? (location.hash==='#current' && props.station.modules?.includes('current')?'current':props.station.modules?.[0]))
@@ -62,7 +64,7 @@ watch([tab,module,revision,from,to],(_,__,cleanup)=>{
 },{immediate:true})
 const columns=['设备编号','累计事件','活动','已恢复','未确认']
 function exportStats() {
-  if (rows.value) downloadCsv(labels[module.value]+'-设备告警统计.csv',[columns,...rows.value.map(r=>[r.deviceId,r.total,r.active,r.total-r.active,r.unconfirmed])])
+  if (rows.value) downloadCsv(labels[module.value]+'-设备告警统计.csv',[columns,...rows.value.map(r=>[deviceCode(r.deviceId),r.total,r.active,r.total-r.active,r.unconfirmed])])
 }
 </script>
 <template>
@@ -93,7 +95,7 @@ function exportStats() {
       <div class="bar">
         <label v-if="device">选择设备
           <select aria-label="选择设备" :value="device.deviceId" @change="selected=($event.target as HTMLSelectElement).value">
-            <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">{{d.name}} · {{d.deviceId}}</option>
+            <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">{{d.name}} · {{deviceCode(d.deviceId)}}</option>
           </select>
         </label>
         <span v-else>本模块暂无可查询设备</span>
@@ -103,7 +105,7 @@ function exportStats() {
     <section v-else-if="tab==='stats'" class="panel">
       <div class="bar"><h3>{{labels[module]}}采集计划</h3><span>共 {{devices.length}} 台 · 登录时快照 {{time(station.serverTime)}}</span></div>
       <table><thead><tr><th>设备编号</th><th>设备名称</th><th>采集区块</th></tr></thead>
-        <tbody><tr v-for="d in devices" :key="d.deviceId"><td>{{d.deviceId}}</td><td>{{d.name}}</td>
+        <tbody><tr v-for="d in devices" :key="d.deviceId"><td>{{deviceCode(d.deviceId)}}</td><td>{{d.name}}</td>
           <td>{{station.plans.filter(p=>p.deviceId===d.deviceId).map(p=>p.block).join('、')||'—'}}</td></tr></tbody>
       </table>
     </section>
@@ -117,7 +119,7 @@ function exportStats() {
         </div>
         <p v-if="error" role="alert">{{error}}</p><p v-else-if="busy">正在查询…</p>
         <table v-else-if="rows?.length"><thead><tr><th v-for="c in columns" :key="c">{{c}}</th></tr></thead>
-          <tbody><tr v-for="r in rows" :key="r.deviceId"><td>{{r.deviceId}}</td><td>{{r.total}}</td><td>{{r.active}}</td><td>{{r.total-r.active}}</td><td>{{r.unconfirmed}}</td></tr></tbody>
+          <tbody><tr v-for="r in rows" :key="r.deviceId"><td>{{deviceCode(r.deviceId)}}</td><td>{{r.total}}</td><td>{{r.active}}</td><td>{{r.total-r.active}}</td><td>{{r.unconfirmed}}</td></tr></tbody>
         </table><p v-else>所选时间范围内没有告警记录</p>
       </template>
     </section>

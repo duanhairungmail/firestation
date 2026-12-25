@@ -47,13 +47,25 @@ public final class MonitorQueryService {
         byDevice = catalog.allPlans().stream().collect(Collectors.groupingBy(p -> p.device().id()));
     }
 
+    // 纯编号变更不重建采集计划。与配置版本一起在站端写锁内发布。
+    private Map<String,String> deviceCodes = Map.of(), busCodes = Map.of();
+
+    void updateCodes(cn.firestation.storage.NetworkStore.Inventory data) {
+        var devices = new HashMap<String,String>();
+        var buses = new HashMap<String,String>();
+        for (var d : data.devices()) if (!d.id().equals(d.code())) devices.put(d.id(), d.code());
+        for (var b : data.buses()) if (!b.id().equals(b.code())) buses.put(b.id(), b.code());
+        deviceCodes = Map.copyOf(devices);
+        busCodes = Map.copyOf(buses);
+    }
+
     public record BlockStatus(String busId, String deviceId, String module, int slave, String block,
                               String profile, List<Integer> loops, String freshSampleId) {}
     public record StationView(String requestTraceId, long serverTime, String stationId, String name, long profileRevision, long networkRevision,
                               String mode, String timeZone, boolean simulation, boolean pollingEnabled, boolean operationsEnabled, boolean alarmConfigEnabled, boolean peripheralsEnabled, String runId,
                               List<String> modules, String brokerState, String storageState,
                               Set<String> pausedBuses, List<BlockStatus> plans, Map<String, PollCoordinator.LineState> lines,
-                              Display display) {}
+                              Display display, Map<String,String> deviceCodes, Map<String,String> busCodes) {}
     public record Page<T>(String requestTraceId, long serverTime, List<T> items, String nextCursor) {}
     public record DeviceView(String deviceId, String name, String module, String busId, int slaveAddr,
                              List<BlockView> blocks) {}
@@ -80,7 +92,7 @@ public final class MonitorQueryService {
         // 站名来自已提交的档案快照。断库时仍能立即提供采集状态和暂停线路。
         return new StationView(trace, System.currentTimeMillis(), config.id(), name, profileRevision, networkRevision, config.mode(),
                 "Asia/Shanghai", config.simulation(), coordinator.pollingEnabled(), operationsEnabled, writer instanceof SampleStore db && db.hasAlarmConfig(), coordinator.peripheralsEnabled(), coordinator.runId(), catalog.modules(), broker(status),
-                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines(),display);
+                status.pausedBuses().isEmpty() ? "NOT_PAUSED" : "PAUSED", status.pausedBuses(), plans, status.lines(),display,deviceCodes,busCodes);
     }
 
     private List<ReadPlan> devicePlans(String id) {

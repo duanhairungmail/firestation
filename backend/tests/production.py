@@ -111,9 +111,10 @@ def run():
             add('devices', smoke | dict(model=''), 400)
             add('devices', smoke | dict(model='SIM-C6'), 400)
             assert not add('devices', smoke)['devices'][0]['enabled']
-            fields = dict(smoke, enabled=True)
+            fields = dict(smoke, enabled=True, code='SMOKE-01')
             del fields['id']
             api.call('devices/SD1', 'PUT', version | fields)
+            assert api.call('devices/SD1')['code'] == 'SMOKE-01'
             version['revision'] += 1
             add('devices', dict(id='CD2', name='剩余电流', busId='L1', slave=2, module='current',
                                 enabled=True, model='Fixture6'))
@@ -157,6 +158,7 @@ def run():
                 wait_for(lambda: all(p['freshSampleId'] for p in api.call('station')['plans']))
                 assert len(api.call('devices/CD2/latest')['blocks'][0]['reading']['points']) == 48
                 api.call('devices/SD1/controls', 'POST', {}, (404,405))
+                api.call('devices/SD1', 'PUT', version | fields | dict(code='SMOKE-02'), 409)
                 api.call('devices/SD1', 'PUT', version | fields | dict(enabled=False), 409)
                 assert api.call('network')['revision'] == version['revision']
                 assert api.call('logs')['items']

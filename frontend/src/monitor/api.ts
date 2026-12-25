@@ -2,7 +2,7 @@ export const roles = {admin:'管理员',oper:'操作员',audit:'审计员'} as c
 export type Role = keyof typeof roles
 export interface Identity {account:string,role:Role}
 export interface Workspace {
-  name:string, stationId:string, serverTime:number, modules:Module[], devices:Pick<Device,'deviceId'|'name'|'module'>[],
+  name:string, stationId:string, serverTime:number, modules:Module[], devices:(Pick<Device,'deviceId'|'name'|'module'> & {code:string})[],
   operationsEnabled:boolean, peripheralsEnabled:boolean, plans:Pick<Station['plans'][number],'deviceId'|'module'|'block'|'loops'>[]
 }
 export type Module = 'smoke' | 'current'
@@ -22,6 +22,8 @@ export interface Station {
   name: string
   profileRevision: number
   networkRevision: number
+  deviceCodes?: Record<string,string>
+  busCodes?: Record<string,string>
   runId: string
   timeZone: string
   simulation: boolean

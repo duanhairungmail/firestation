@@ -39,7 +39,12 @@ interface SampleMapper {
             </if>
             <if test="module != null">AND module=#{module}</if>
             <if test="keyword != null">
-              AND (POSITION(LOWER(#{keyword}) IN LOWER(device_id)) &gt; 0
+              AND (POSITION(LOWER(#{keyword}) IN LOWER(
+                <choose>
+                  <when test="hasNetwork">COALESCE((SELECT n.business_code FROM network_change n
+                    WHERE n.kind='devices' AND n.object_id=device.device_id ORDER BY n.revision DESC LIMIT 1), device_id)</when>
+                  <otherwise>device_id</otherwise>
+                </choose>)) &gt; 0
                 OR POSITION(LOWER(#{keyword}) IN LOWER(name)) &gt; 0)
             </if>
             ORDER BY device_id LIMIT #{size}
@@ -47,7 +52,7 @@ interface SampleMapper {
             """)
     List<DeviceName> devices(@Param("module") String module, @Param("keyword") String keyword,
                              @Param("after") String after, @Param("size") int size,
-                             @Param("disabled") Set<String> disabled);
+                             @Param("disabled") Set<String> disabled, @Param("hasNetwork") boolean hasNetwork);
 
     @Select("SELECT name FROM device WHERE device_id=#{deviceId}")
     String deviceName(String deviceId);

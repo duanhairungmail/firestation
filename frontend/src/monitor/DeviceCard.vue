@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode,lineCode}=useCodes()
 import {computed} from 'vue'
 import {labels,time,type Latest} from './api'
 import {states} from './operations'
@@ -21,12 +23,12 @@ const stamp = (t?:number|null)=>t==null?'—':time(t).slice(11,19)
 <template>
 <article class="sensor device-card" :data-id="device.deviceId" :class="[info.tone,current?'current-card':'smoke-card',{selected}]" tabindex="0"
   @click="$emit('select')" @dblclick="$emit('detail',loop)" @keydown.enter.self="$emit('detail',loop)" @keydown.space.prevent.self="$emit('select')">
-  <div class="row" :title="device.deviceId+' · '+(device.location||'未定位')">
+  <div class="row" :title="deviceCode(device.deviceId)+' · '+(device.location||'未定位')">
     <strong :title="device.name">{{device.name}}</strong><span class="fill"></span>
     <span class="state"><i class="dot"></i>{{info.badge}}</span>
   </div>
-  <div class="code" :title="device.deviceId+' · '+device.busId+' / 从站 '+device.slaveAddr+' · '+device.location">
-    {{device.deviceId}} · {{device.location || '未定位'}}
+  <div class="code" :title="deviceCode(device.deviceId)+' · '+lineCode(device.busId)+' / 从站 '+device.slaveAddr+' · '+device.location">
+    {{deviceCode(device.deviceId)}} · {{device.location || '未定位'}}
   </div>
   <div v-if="state" class="signal-line">
     <button :title="summary" :class="info.levels.length||info.limit||info.fault?'hot':'blue'" @click.stop="$emit('alarms')" @dblclick.stop>{{summary}}</button>

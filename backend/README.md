@@ -111,14 +111,18 @@ GRANT SELECT, INSERT, UPDATE (bus_id,slave_addr,name), DELETE ON firestation_sim
 
 管理员登录后使用以下 `/api/v1` 接口。请求追踪号在响应头。配置写入与审计记录在同一事务内，写成功返回完整清单。保存前等待在途请求结束，变更采集计划时重建 MQTT 会话，经过隔离期后再轮询。
 
+**已有站库升级。** 已安装旧版 06 的站点先停站并备份，核对目标库。若 network_change 尚无 business_code 列，在该库执行一次 [13-network-code.sql](db/13-network-code.sql)，再启动新版站端。新建库已含该列，不重复执行。旧记录无需回填，首次显示沿用原编号。
+
+网关、线路、设备的业务编号 `code` 可修改，限 1～32 位大写字母、数字、下划线和短横线，首位为字母或数字。同站同类唯一，设备跨模块校验，停用仍占号。内部 `id` 保持稳定，创建时优先使用首次编号，已使用过的 ID 由站端另行生成。关联字段、接口路径、历史和外部协议始终使用内部 ID，不可根据业务编号推断 ID。站点快照的 `deviceCodes` 和 `busCodes` 只返回与内部 ID 不同的编号。
+
 首页先读取 GET /station，将 networkRevision 作为 `X-Network-Revision` 请求头传给本轮 GET /devices 与 GET /devices/{id}/latest。站端在同一个读锁内核对版本并查询，旧版返回 409 NETWORK_CONFLICT，格式错误返回 400。页面收到版本冲突后丢弃本轮清单、快照和游标，重新取得站点计划。其他客户端可省略此请求头。写入继续用请求体的 stationId 和 revision。
 
 | 路径 | 用途 |
 | --- | --- |
 | GET /network | 返回 stationId、revision、默认计时和三个档案列表，包含停用设备。GET /station 的 networkRevision 用于检查是否需要重载 |
 | GET /gateways、/buses | 查询网关或线路。网关、线路和设备均支持 GET /集合名/{id} |
-| POST /gateways、/buses、/devices | 新增，JSON 包含 stationId、revision、id、name 和对应配置字段 |
-| PUT /集合名/{id} | 完整替换可编辑字段，编号不可改。省略选填资料会清空，省略 enabled 默认为启用 |
+| POST /gateways、/buses、/devices | 新增，JSON 包含 stationId、revision、code、name 和对应配置字段。旧客户端仍可单独传 id 作为初始编号 |
+| PUT /集合名/{id} | 完整替换可编辑字段，传 code 改号，省略 code 保留当前编号。省略选填资料会清空，省略 enabled 沿用对应站型的新增默认值 |
 | DELETE /集合名/{id} | JSON 仅含 stationId 和 revision。网关、线路有引用时拒绝。已有历史的设备改为停用，活动告警阻止停用 |
 
 网关使用 key，限 `sim-` 后接 1～24 个小写字母、数字或短横线。上下行分别为 `firetopic/{key}/up` 和 `firetopic/{key}/down`，当前不支持一个主题匹配多条串口线路。线路使用 gatewayId、port、timeoutMs、guardMs。极早期设备使用 busId 和 slave，选填 enabled、location、manufacturer、model、owner、phone、siteAddress、remarks、sort。采集固定为 SMOKE-V15-R1，禁止上传原帧或修改 Broker。配置版本过期、物理归属冲突或在途请求未结束均返回 409，核对最新状态后再提交。
@@ -139,7 +143,7 @@ GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.de
 | 接口 | 操作 |
 | --- | --- |
 | GET /devices/{id}/loops | 读取本机 1～6 路。在路径后追加 /3 可只读第 3 路 |
-| GET /current/loops | 包含停用档案。可选 deviceId 和 location，按设备编号和回路位置片段筛选 |
+| GET /current/loops | 包含停用档案。可选 deviceId 和 location，按设备内部 ID 和回路位置片段筛选 |
 | PUT /devices/{id}/loops | JSON 携带 stationId、revision 及完整 loops 数组。每项包含整数 loopNo、布尔 enabled 和字符串 alias、location、startPoint、endPoint、model、specification。编号须恰好覆盖 1～6，顺序不限 |
 | PATCH /devices/{id}/position | JSON 携带 stationId、revision、location。整机可另传 siteAddress，省略则保留原地址。单路另传 loopNo，不能同时传 siteAddress。空字符串清除对应字段 |
 

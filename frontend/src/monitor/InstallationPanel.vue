@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, onUnmounted, ref, watch} from 'vue'
 import {labels, message, RequestError, type Module, type Station} from './api'
-import {circuitFields, inventory, type Circuit, type Equipment, type Inventory} from './network'
+import {busCode, circuitFields, inventory, type Circuit, type Equipment, type Inventory} from './network'
 import {downloadCsv} from './csv'
 
 const props=defineProps<{station:Station,module:Module,mode:'loops'|'locations',initialId?:string,initialLoop?:number}>()
@@ -25,7 +25,7 @@ onUnmounted(()=>controller.abort())
 const devices=computed(()=>(data.value?.devices??[]).filter(d=>d.module===props.module)
   .sort((a,b)=>a.sort-b.sort||a.id.localeCompare(b.id)))
 const device=computed(()=>devices.value.find(d=>d.id===id.value))
-// 展示序号按本模块完整档案排序，筛选不重新编号。查询和写入只用设备编号、本机号。
+// 展示序号按本模块完整档案排序，筛选不重新编号。查询和写入只用设备内部 ID、本机号。
 const offsets=computed(()=>new Map(devices.value.map((d,index)=>[d.id,index*6])))
 function displayNumber(deviceId:string,loopNo:number) {
   return String((offsets.value.get(deviceId)??0)+loopNo).padStart(2,'0')
@@ -48,7 +48,7 @@ const matching=computed(()=>{
     return targets.filter(l=>{
       const location=(l??d).location
       return !(unlocated.value && location) &&
-        [d.id,d.name,d.busId,l?.alias,location,l?'第'+l.loopNo+'路':d.siteAddress,
+        [d.code,d.name,busCode(data.value,d.busId),l?.alias,location,l?'第'+l.loopNo+'路':d.siteAddress,
           l?displayNumber(d.id,l.loopNo):''].join(' ').toLowerCase().includes(term)
     }).map(l=>({d,l}))
   })
@@ -172,7 +172,7 @@ async function save() {
 function exportRows() {
   downloadCsv(labels[props.module]+(circuits?'回路资料':'安装位置')+'.csv',[
     ['设备编号','设备名称','线路','从站','设备状态','对象','展示序号','回路别名','回路状态','安装位置','整机地址','起点','终点','线缆型号','规格'],
-    ...matching.value.map(({d,l})=>[d.id,d.name,d.busId,d.slave,d.enabled?'启用':'停用',l?l.loopNo+' 路':'整机',
+    ...matching.value.map(({d,l})=>[d.code,d.name,busCode(data.value,d.busId),d.slave,d.enabled?'启用':'停用',l?l.loopNo+' 路':'整机',
       l?displayNumber(d.id,l.loopNo):'',l?.alias,l?(l.enabled?'启用':'停用'):'',(l??d).location,d.siteAddress,l?.startPoint,l?.endPoint,l?.model,l?.specification])
   ])
 }
@@ -202,9 +202,9 @@ load()
   <template v-if="data && device">
     <div v-if="circuits" class="bar filters">
       <select :value="id" aria-label="选择电流设备" :disabled="busy" @change="selectDevice">
-        <option v-for="d in devices" :key="d.id" :value="d.id">{{d.name}} · {{d.id}}{{d.enabled?'':'（已停用）'}}</option>
+        <option v-for="d in devices" :key="d.id" :value="d.id">{{d.name}} · {{d.code}}{{d.enabled?'':'（已停用）'}}</option>
       </select>
-      <span>{{device.busId}} / 从站 {{device.slave}}</span><small>整机位置　{{device.location||'未定位'}}</small>
+      <span>{{busCode(data,device.busId)}} / 从站 {{device.slave}}</span><small>整机位置　{{device.location||'未定位'}}</small>
     </div>
     <div v-else class="bar filters">
       <input type="search" aria-label="位置查询" placeholder="设备名称、编号、别名或位置" v-model="search" :disabled="busy || dirty">
@@ -227,14 +227,14 @@ load()
           <thead><tr><th>设备名称 / 编号</th><th>对象</th><th>安装位置</th></tr></thead>
           <tbody><tr v-for="{d,l} in matching" :key="d.id+'/'+(l?.loopNo??0)" :class="{picked:id===d.id && no===(l?.loopNo??0)}"
             :data-position="d.id+'/'+(l?.loopNo??0)" @click="choose(d,l?.loopNo??0)">
-            <td>{{d.name}}<small>{{d.id}}{{d.enabled?'':' · 停用'}}</small></td>
+            <td>{{d.name}}<small>{{d.code}}{{d.enabled?'':' · 停用'}}</small></td>
             <td><button type="button">{{l?l.loopNo+' 路':'整机'}}</button><small v-if="l?.alias">{{l.alias}}</small></td>
             <td>{{(l??d).location||'未定位'}}</td>
           </tr><tr v-if="!matching.length"><td colspan="3">无匹配位置，请修改筛选条件。</td></tr></tbody>
         </table>
       </div>
       <form v-if="matching.length" @submit.prevent="save" @input="notice='';error=''">
-        <div class="target"><strong>{{target}}</strong><small>{{id}}</small></div>
+        <div class="target"><strong>{{target}}</strong><small>{{device.code}}</small></div>
         <fieldset :disabled="busy">
           <template v-if="circuits && selected">
             <label v-for="(label,key) in circuitFields" :key="key" :class="{wide:key==='location'}">{{label}}

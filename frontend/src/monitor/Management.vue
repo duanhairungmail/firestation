@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode}=useCodes()
 import { computed, onMounted, ref } from 'vue'
 import { labels, time, type Latest, type Module, type Station, type StationProfile } from './api'
 import PowerPanel from './PowerPanel.vue'
@@ -149,7 +151,7 @@ const preview = computed(() => pending.value[tab.value])
         <p v-else class="pending">按预警、火警和故障状态统计暂未开放</p>
       </template>
       <template v-else-if="preview">
-        <p v-if="tab==='parameters' && device">{{device.name}} · {{device.deviceId}} {{current?' · '+loop+' 路':''}}</p>
+        <p v-if="tab==='parameters' && device">{{device.name}} · {{deviceCode(device.deviceId)}} {{current?' · '+loop+' 路':''}}</p>
         <p v-if="tab==='parameters'">当前站端未开放设备参数读写。</p>
         <div v-if="'fields' in preview" class="pending-fields">
           <label v-for="name in preview.fields" :key="name">{{name}}<input disabled placeholder="暂未开放"></label>

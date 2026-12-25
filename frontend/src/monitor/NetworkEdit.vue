@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import type {Module} from './api'
-import { binding, kinds, details, lineFor, type Inventory, type Item, type Kind } from './network'
+import { binding, gatewayCode, busCode, kinds, details, lineFor, type Inventory, type Item, type Kind } from './network'
 
 const props=defineProps<{simulation:boolean,data:Inventory,kind:Kind,module:Module,original?:Item,busy:boolean,stale:boolean,restore?:object}>()
 const current=props.module==='current'
@@ -14,49 +14,51 @@ const firstBus=props.data.buses[0]?.id||''
 const occupied=new Set(props.data.devices.filter(d=>d.busId===firstBus).map(d=>d.slave))
 const available=Array.from({length:247},(_,i)=>i+1).find(n=>!occupied.has(n))
 const defaults={
-  id:'',name:'',key:props.simulation?'sim-':'',gatewayId:props.data.gateways.find(g=>!props.data.buses.some(b=>b.gatewayId===g.id))?.id||'',
+  code:'',name:'',key:props.simulation?'sim-':'',gatewayId:props.data.gateways.find(g=>!props.data.buses.some(b=>b.gatewayId===g.id))?.id||'',
   port:1,timeoutMs:props.data.timeoutMs,guardMs:props.data.guardMs,
   busId:firstBus,slave:available??1,enabled:props.simulation,location:'',manufacturer:'',model:'',owner:'',phone:'',
   siteAddress:'',remarks:'',sort:0
 }
 const draft=reactive({...defaults,...row})
 const locked=row && 'history' in row && row.history
-function values() {
+function fields() {
   const {name,key,gatewayId,port,timeoutMs,guardMs,busId,slave,enabled,location,manufacturer,model,owner,phone,siteAddress,remarks,sort}=draft
   if(kind==='gateways') return {name,key}
   if(kind==='buses') return {name,gatewayId,port,timeoutMs,guardMs}
   return {module:props.module,name,busId,slave,enabled,location,manufacturer,model,owner,phone,siteAddress,remarks,sort}
 }
+function values() { return {...fields(),code:draft.code} }
 const before:Record<string,unknown>=values()
-const dirty=computed(()=>JSON.stringify(before)!==JSON.stringify(values()) || (!row && !!draft.id))
+const dirty=computed(()=>JSON.stringify(before)!==JSON.stringify(values()))
 // 冲突后只恢复本窗口改过的字段，其他值沿用刚读到的版本，仍需手动保存。
 function changes() {
   const edited=Object.entries(values()).filter(([key,value])=>before[key]!==value)
-  return {...Object.fromEntries(edited),...(!row?{id:draft.id}:{})}
+  return Object.fromEntries(edited)
 }
 if(props.restore) Object.assign(draft,props.restore)
 defineExpose({dirty,changes})
 const warning=computed(()=>{
+  if (props.data[kind].some(item=>item.id!==row?.id && item.code===draft.code)) return label+'编号已存在'
   if (!draft.name.trim() && draft.name) return '名称不能为空'
   if(kind==='devices') {
     if(!props.simulation && (!draft.model.trim() || /^sim-/i.test(draft.model.trim()))) return '请填写现场铭牌型号，禁止使用模拟型号'
     if(row && 'activeAlarm' in row && row.activeAlarm && !draft.enabled) return '设备有活动告警，恢复后请重新读取档案再停用'
     const used=props.data.devices.find(d=>d.id!==row?.id && d.busId===draft.busId && d.slave===draft.slave)
-    if(used) return '从站地址已被 '+used.name+'（'+used.id+'）占用'
+    if(used) return '从站地址已被 '+used.name+'（'+used.code+'）占用'
   } else if(kind==='buses') {
     const used=props.data.buses.find(b=>b.id!==row?.id && b.gatewayId===draft.gatewayId)
-    if(used) return '线路 '+used.id+' 已使用该网关上行主题，无法区分多个串口'
+    if(used) return '线路 '+used.code+' 已使用该网关上行主题，无法区分多个串口'
   } else if(props.data.gateways.some(g=>g.id!==row?.id && g.key===draft.key)) return '网关标识和主题已存在'
   return ''
 })
 const preview=computed(()=>{
   if(kind==='gateways') return 'firetopic/'+draft.key+'/up　·　firetopic/'+draft.key+'/down'
-  if(kind==='buses') return draft.gatewayId ? draft.gatewayId+' / 端口 '+draft.port+' · 超时 '+draft.timeoutMs+' ms · 隔离 '+draft.guardMs+' ms' : '请选择未绑定线路的网关，如无可用网关请先新增网关'
+  if(kind==='buses') return draft.gatewayId ? gatewayCode(props.data,draft.gatewayId)+' / 端口 '+draft.port+' · 超时 '+draft.timeoutMs+' ms · 隔离 '+draft.guardMs+' ms' : '请选择未绑定线路的网关，如无可用网关请先新增网关'
   const gateway=lineFor(props.data,draft.busId)?.gatewayId
-  return draft.enabled ? gateway+' → '+draft.busId+' / 从站 '+draft.slave+(current?' · C72、C00 · 六回路':' · S01、S14') : '停用后停止采集，保留原编号和历史'
+  return draft.enabled ? gatewayCode(props.data,gateway)+' → '+busCode(props.data,draft.busId)+' / 从站 '+draft.slave+(current?' · C72、C00 · 六回路':' · S01、S14') : '停用后停止采集，保留原编号和历史'
 })
 function submit() {
-  if (!props.busy && !props.stale && !warning.value && dirty.value) emit('save',row?values():{...values(),id:draft.id})
+  if (!props.busy && !props.stale && !warning.value && dirty.value) emit('save',values())
 }
 </script>
 <template>
@@ -67,7 +69,7 @@ function submit() {
       <button class="active" :disabled="busy || stale || !!warning || !dirty">{{busy?'保存中…':'保存'}}</button>
     </div>
     <fieldset :disabled="busy" class="net-fields">
-      <label>{{label}}编号 *<input name="id" v-model.trim="draft.id" required :disabled="!!row" maxlength="32" pattern="[A-Z0-9][A-Z0-9_\-]{0,31}" placeholder="大写字母、数字、短横线或下划线"></label>
+      <label>{{label}}编号 *<input name="id" v-model.trim="draft.code" required maxlength="32" pattern="[A-Z0-9][A-Z0-9_\-]{0,31}" placeholder="大写字母、数字、短横线或下划线"></label>
       <label>{{label}}名称 *<input name="name" v-model.trim="draft.name" required maxlength="64"></label>
       <template v-if="kind==='gateways'">
         <label v-if="simulation">网关标识 *<input name="key" v-model.trim="draft.key" required maxlength="28" pattern="sim-[a-z0-9\-]{1,24}" placeholder="sim-east"></label>
@@ -77,7 +79,7 @@ function submit() {
       </template>
       <template v-else-if="kind==='buses'">
         <label>所属网关 *<select name="gateway" required v-model="draft.gatewayId">
-          <option value="" disabled>请选择网关</option><option v-for="g in data.gateways" :key="g.id" :value="g.id">{{g.name}} · {{g.key}}</option>
+          <option value="" disabled>请选择网关</option><option v-for="g in data.gateways" :key="g.id" :value="g.id">{{g.code}} · {{g.name}} · {{g.key}}</option>
         </select></label>
         <label>串口号 *<input name="port" type="number" min="1" max="65535" required v-model.number="draft.port"></label>
         <label>响应超时（ms）<input name="timeoutMs" type="number" min="1" :max="data.expiryMs-1" required v-model.number="draft.timeoutMs"></label>
@@ -85,7 +87,7 @@ function submit() {
       </template>
       <template v-else>
         <label>通信线路 *<select name="bus" required v-model="draft.busId" :disabled="locked">
-          <option v-for="b in data.buses" :key="b.id" :value="b.id">{{b.name}} · {{b.id}} / {{b.gatewayId}}</option>
+          <option v-for="b in data.buses" :key="b.id" :value="b.id">{{b.name}} · {{b.code}} / {{gatewayCode(data,b.gatewayId)}}</option>
         </select></label>
         <label>从站地址 *<input name="slave" type="number" min="1" max="247" required :disabled="locked" v-model.number="draft.slave"></label>
         <label>采集状态<select name="enabled" v-model="draft.enabled"><option :value="true">启用</option><option :value="false">停用</option></select></label>
@@ -96,7 +98,7 @@ function submit() {
     <p v-if="locked" class="warning">已有历史记录，线路和从站地址已锁定。</p>
     <p v-if="current && kind==='devices'" class="blue">{{row?'整机位置与每路位置分开维护，修改整机资料保留原六路。':'保存时自动建立 1～6 路，默认启用。随后可在「六回路管理」填写各路位置和别名。'}}</p>
     <p v-if="warning" role="alert">{{warning}}</p>
-    <div class="net-preview"><small v-if="row">原配置　{{binding(row)}}</small>
+    <div class="net-preview"><small v-if="row">原配置　{{binding(data,row)}}</small>
       <div>{{kind==='gateways'?'主题预览':'计划预览'}}　{{preview}}</div>
     </div>
   </form>

@@ -51,7 +51,7 @@ export function objects(data:Layout,station:Station,events:(id:string)=>Alarm[],
       const plan=mark && plans.get(mark.planId)
       const alarms=active.filter(a=>(a.loopNo||0)===n)
       const scope=n?'第 '+n+' 路':'整机'
-      const label=id+' · '+scope
+      const label=(station.deviceCodes?.[id]??id)+' · '+scope
       return {key,id,n,label,name:device.name,alias:loop?.alias||'',location:loop?.location??device.location,
         enabled:device.enabled,disabled:loop?.enabled===false,communication,abnormal,mark,plan,
         review:!!mark && mark.version!==plan?.version,alarms:alarms.map(alarmName)}

@@ -65,6 +65,7 @@ public final class StationRuntime {
         this.polling = simulation ? polling : production.polling();
         revision = network.revision();
         live = build(catalog, writer, revision, 0);
+        if (revision > 0) live.query.updateCodes(network.inventory());
     }
 
     private Live build(StationCatalog catalog, SampleStore writer, long version, int guard) {
@@ -150,6 +151,7 @@ public final class StationRuntime {
                 service.plan(live.catalog.config().buses());
                 live.start();
             }
+            live.query.updateCodes(result);
             revision = result.revision();
             return result;
         } finally {

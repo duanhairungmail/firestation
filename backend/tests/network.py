@@ -35,7 +35,7 @@ def check(db, sql, port, observed):
         change('gateways', gateway | dict(revision=0), 409)
         assert api.call('gateways/GW2')['up'] == 'firetopic/sim-east/up'
         change('buses', line)
-        assert api.call('gateways/GW2')['buses'] == [line]
+        assert api.call('gateways/GW2')['buses'] == [line | dict(code='L2')]
         change('buses', line | dict(id='L3', port=3), 409)
         change('gateways/GW2', status=409)
         change('devices', smoke | dict(busId='L1', slave=2), 409)
@@ -63,6 +63,18 @@ def check(db, sql, port, observed):
         for topic in (b'firetopic/sim-a/down', b'firetopic/sim-east/down'):
             assert all((topic, frame) in observed for frame in REQUESTS[:2])
         assert api.call('devices/S-B/latest')['name'] == smoke['name']
+        change('gateways/GW2', dict(name='东区', key='sim-east', code='GW-E'))
+        change('buses/L2', dict(name='东区线路',gatewayId='GW2',port=2,timeoutMs=1000,guardMs=300,code='L-E'))
+        fields = {k:v for k,v in smoke.items() if k != 'id'}
+        change('devices/S-B', fields | dict(code='C-A'), 409)
+        change('devices/S-B', fields | dict(code='bad!'), 400)
+        change('devices/S-B', fields | dict(code='S-E'))
+        assert api.call('devices?keyword=S-E')['items'][0]['deviceId']=='S-B'
+        assert not api.call('devices?keyword=S-B')['items']
+        assert api.call('devices/S-B')['busId']=='L2' and api.call('buses/L2')['gatewayId']=='GW2'
+        assert api.call('gateways/GW2')['up']=='firetopic/sim-east/up'
+        change('devices/S-B/position', dict(location='配电室'))
+        assert api.call('devices/S-B')['code']=='S-E'
         change('devices/S-B', dict(name='东区',busId='L1',slave=3), 409)
         change('buses/L2', dict(name='东线',gatewayId='GW2',port=2,timeoutMs=950,guardMs=350))
         wait_for(lambda: len(api.call('devices/S-B/frames')) > len(frames))
@@ -136,6 +148,8 @@ def check(db, sql, port, observed):
     with app(db, port, name='network-restart.log') as api:
         state = api.login()
         assert state['networkRevision'] == version['revision'] and len(state['plans']) == 4
+        assert state['deviceCodes']['S-B']=='S-E' and state['busCodes']['L2']=='L-E'
+        assert api.call('gateways/GW2')['code']=='GW-E'
         assert api.call('buses/L2')['timeoutMs'] == 950
         assert api.call('devices/C-B/loops')[2]['location']=='东柜'
         assert api.call('devices/C-B/loops')[2]['alias']=='照明'
@@ -143,13 +157,21 @@ def check(db, sql, port, observed):
         assert device['location'] == '配电室' and not device['enabled']
         change('devices/S-B', {k:v for k,v in smoke.items() if k != 'id'} | dict(enabled=True))
         wait_for(lambda: len([p for p in api.call('station')['plans'] if p['freshSampleId']]) == 6)
-        print('通过重启恢复、重新启用和采集续号', flush=True)
+        # 原编号分配给另一台设备后，两台设备的身份、历史和检索仍分开。
+        change('devices', fields | dict(code='S-B',slave=3,enabled=False))
+        new = next(d for d in api.call('network')['devices'] if d['code']=='S-B')
+        assert new['id']!='S-B' and not new['history']
+        assert api.call('devices/S-B')['code']=='S-E'
+        assert api.call('devices/S-B/history?block=S14&metric=temperature')['items']
+        print('通过重启恢复、重新启用、采集续号及原编号复用隔离', flush=True)
     with app(db, port, mode='c', name='network-current.log') as api:
         state=api.login()
         version=dict(stationId=state['stationId'],revision=state['networkRevision'])
         api.call('devices', 'POST', smoke, 403)
         change('devices',meter | dict(busId='L1',slave=3))
+        change('devices/C-B', {k:v for k,v in meter.items() if k!='id'} | dict(busId='L1',slave=3,code='METER-NEW'))
         change('devices/C-B/position',dict(loopNo=6,location='南柜'))
+        assert api.call('devices/C-B')['code']=='METER-NEW'
         assert api.call('devices/C-B/loops/6')['location']=='南柜'
         assert len(api.call('current/loops'))==12
         # 模拟外部破坏临时台账，管理接口要拒绝覆盖，不能把缺失资料当成空字符串写回。
@@ -173,7 +195,7 @@ def check(db, sql, port, observed):
         assert not api.call('station')['plans'] and not api.call('devices')['items']
     with app(db, port, mode='s', name='network-restore.log') as api:
         assert not api.login()['plans']
-        change('gateways', gateway)
+        change('gateways', dict(code='GW2',name='东区',key='sim-east'))
         change('gateways/GW2', dict(name='东区新网关',key='sim-test'))
         change('buses', line)
         change('devices', smoke | dict(slave=247))

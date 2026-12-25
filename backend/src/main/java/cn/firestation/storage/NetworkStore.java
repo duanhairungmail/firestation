@@ -18,12 +18,12 @@ import static org.springframework.http.HttpStatus.*;
 /** 单站配置事务。物理表保存现有绑定，附加资料按对象取最后一次提交的版本。 */
 @Component
 public final class NetworkStore {
-    public record Gateway(String id, String name, String key, String up, String down) {}
-    public record Line(String id, String name, String gatewayId, int port, int timeoutMs, int guardMs) {}
+    public record Gateway(String id, String code, String name, String key, String up, String down) {}
+    public record Line(String id, String code, String name, String gatewayId, int port, int timeoutMs, int guardMs) {}
     public record Circuit(int loopNo, String alias, String location, boolean enabled, String startPoint,
                           String endPoint, String model, String specification) {}
     private static final List<Integer> SIX = List.of(1,2,3,4,5,6);
-    public record Equipment(String id, String name, String busId, int slave, String module, String profile,
+    public record Equipment(String id, String code, String name, String busId, int slave, String module, String profile,
                             boolean enabled, boolean history, boolean activeAlarm, String location,
                             String manufacturer, String model, String owner, String phone, String siteAddress,
                             String remarks, int sort, List<Circuit> loops, long createdRevision) {}
@@ -93,13 +93,13 @@ public final class NetworkStore {
                 LEFT JOIN network_change n ON n.revision=(SELECT MAX(h.revision) FROM network_change h
                     WHERE h.kind='%s' AND h.object_id=%s AND h.station_id=?)
                 """;
-        var gateways = rows(c, "SELECT g.*,n.display_name FROM gateway g "
+        var gateways = rows(c, "SELECT g.*,n.business_code,n.display_name FROM gateway g "
                 + details.formatted("gateways", "g.gateway_id") + " WHERE g.station_id=? ORDER BY g.gateway_id",
-                r -> new Gateway(r.getString("gateway_id"), Objects.toString(r.getString("display_name"), r.getString("gateway_id")),
+                r -> new Gateway(r.getString("gateway_id"), Objects.toString(r.getString("business_code"), r.getString("gateway_id")), Objects.toString(r.getString("display_name"), r.getString("gateway_id")),
                         r.getString("gate_key"), r.getString("up_topic"), r.getString("down_topic")), config.id(), config.id());
-        var buses = rows(c, "SELECT b.*,n.display_name FROM bus b "
+        var buses = rows(c, "SELECT b.*,n.business_code,n.display_name FROM bus b "
                 + details.formatted("buses", "b.bus_id") + " ORDER BY b.bus_id",
-                r -> new Line(r.getString("bus_id"), Objects.toString(r.getString("display_name"), r.getString("bus_id")),
+                r -> new Line(r.getString("bus_id"), Objects.toString(r.getString("business_code"), r.getString("bus_id")), Objects.toString(r.getString("display_name"), r.getString("bus_id")),
                         r.getString("gateway_id"), r.getInt("port_no"), r.getInt("timeout_ms"), r.getInt("guard_ms")), config.id());
         boolean alarms = table(c, "sim_alarm");
         if (alarms != table(c, "sim_control")) throw new SQLException("模拟告警及控制流水表不完整");
@@ -121,7 +121,7 @@ public final class NetworkStore {
                 + "(EXISTS(SELECT 1 FROM sample_batch s WHERE s.device_id=d.device_id) "
                 + history + ") AS recorded," + active + " AS active_alarm FROM device d "
                 + details.formatted("devices","d.device_id") + " ORDER BY d.device_id",
-                r -> new Equipment(r.getString("device_id"), r.getString("name"), r.getString("bus_id"), r.getInt("slave_addr"),
+                r -> new Equipment(r.getString("device_id"), Objects.toString(r.getString("business_code"), r.getString("device_id")), r.getString("name"), r.getString("bus_id"), r.getInt("slave_addr"),
                         r.getString("module"), r.getString("profile_version"), r.getObject("enabled")==null || r.getBoolean("enabled"),
                         r.getBoolean("recorded"), r.getBoolean("active_alarm"), text(r,"location"), text(r,"manufacturer"),
                         text(r,"model"), text(r,"owner_name"), text(r,"phone"), text(r,"site_address"),
@@ -211,7 +211,7 @@ public final class NetworkStore {
     }
 
     private static ResponseStatusException unavailable() {
-        return new ResponseStatusException(SERVICE_UNAVAILABLE, "通信档案不可用，请检查 06-network.sql、07-loop-profile.sql 和数据库权限后重新读取");
+        return new ResponseStatusException(SERVICE_UNAVAILABLE, "通信档案不可用，请检查 06-network.sql、07-loop-profile.sql、旧库编号升级 13-network-code.sql 和数据库权限后重新读取");
     }
     private static ResponseStatusException invalid(String reason) {
         return new ResponseStatusException(BAD_REQUEST, reason);
@@ -231,6 +231,15 @@ public final class NetworkStore {
                         !(revision instanceof Integer || revision instanceof Long)) throw invalid("缺少有效的配置版本");
                 if (revision.longValue() < 0) throw invalid("配置版本无效");
                 if (revision.longValue() != data.revision()) throw conflict("配置已更新至版本 " + data.revision() + "，请核对草稿");
+                // 新建时优先用首次编号作为稳定 ID。曾用过的 ID 不再分配给新档案。
+                if (method.equals("POST") && body.containsKey("code")) {
+                    if (body.containsKey("id") || !(body.get("code") instanceof String code)) throw invalid("请只提交业务编号");
+                    id = code.strip();
+                    if (!StationCatalog.validId(id)) throw invalid("编号格式无效");
+                    if (!rows(c, "SELECT revision FROM network_change WHERE kind=? AND object_id=? LIMIT 1",
+                            r -> r.getLong(1), kind, id).isEmpty())
+                        id = UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
+                }
                 var change = new NetworkEdit(kind, method, id, new HashMap<>(body), installation.simulation());
                 change.apply(c, data, trace);
                 var next = read(c, installation);
@@ -341,7 +350,7 @@ public final class NetworkStore {
         }
 
         private void apply(Connection c, Inventory data, String trace) throws SQLException {
-            if (id == null || !id.matches("[A-Z0-9][A-Z0-9_-]{0,31}")) throw invalid("编号限 1～32 位大写字母、数字、下划线或短横线，首位须为字母或数字");
+            if (!StationCatalog.validId(id)) throw invalid("编号限 1～32 位大写字母、数字、下划线或短横线，首位须为字母或数字");
             var keys = new HashSet<>(Set.of("stationId", "revision"));
             if (adding()) keys.add("id");
             if (kind.equals("loops")) keys.add("loops");
@@ -350,6 +359,7 @@ public final class NetworkStore {
                 keys.add(body.containsKey("loopNo") ? "loopNo" : "siteAddress");
             } else if (!deleting()) {
                 keys.add("name");
+                keys.add("code");
                 keys.addAll(switch (kind) {
                     case "gateways" -> Set.of("key");
                     case "buses" -> Set.of("gatewayId", "port", "timeoutMs", "guardMs");
@@ -359,6 +369,18 @@ public final class NetworkStore {
                 });
             }
             if (!keys.containsAll(body.keySet())) throw invalid("包含不可修改的字段");
+            String objectKind = kind.equals("position") || kind.equals("loops") ? "devices" : kind;
+            var codes = new HashMap<String,String>();
+            switch (objectKind) {
+                case "gateways" -> data.gateways().forEach(g -> codes.put(g.id(), g.code()));
+                case "buses" -> data.buses().forEach(b -> codes.put(b.id(), b.code()));
+                case "devices" -> data.devices().forEach(d -> codes.put(d.id(), d.code()));
+                default -> throw invalid("对象类型无效");
+            }
+            String code = body.containsKey("code") ? field("code",32,true) : codes.getOrDefault(id,id);
+            if (!StationCatalog.validId(code)) throw invalid("编号限 1～32 位大写字母、数字、下划线或短横线，首位须为字母或数字");
+            if (!adding()) codes.remove(id);
+            if (codes.containsValue(code)) throw conflict("编号 " + code + " 已存在");
             var previous = data.devices().stream().filter(d -> d.id().equals(id)).findFirst().orElse(null);
             var circuits = List.<Circuit>of();
             String name = field("name",64,keys.contains("name"));
@@ -374,7 +396,7 @@ public final class NetworkStore {
                             ? "网关标识须以 sim- 开头，后接 1～24 位小写字母、数字或短横线"
                             : "正式网关标识限 1～32 位字母数字、下划线或短横线，以字母数字开头，禁止模拟标识");
                     for (var g : data.gateways()) if (!g.id().equals(id) && g.key().equals(key))
-                        throw conflict("网关标识和主题已被 " + g.id() + " 使用");
+                        throw conflict("网关标识和主题已被 " + g.code() + " 使用");
                     if (deleting() || old != null && !old.key().equals(key)) {
                         var refs = data.buses().stream().filter(b -> b.gatewayId().equals(id)).map(Line::id).toList();
                         if (deleting() && !refs.isEmpty()) throw conflict("请先移除引用线路 " + String.join("、",refs));
@@ -404,7 +426,7 @@ public final class NetworkStore {
                         int guard = number("guardMs",1,60000);
                         if (data.gateways().stream().noneMatch(g -> g.id().equals(gateway))) throw invalid("请选择本站网关");
                         for (var b : data.buses()) if (!b.id().equals(id) && b.gatewayId().equals(gateway))
-                            throw conflict("与线路 " + b.id() + (b.port()==port ? " 的物理口重复" : " 的上行主题相同，无法区分串口"));
+                            throw conflict("与线路 " + b.code() + (b.port()==port ? " 的物理口重复" : " 的上行主题相同，无法区分串口"));
                         if (old != null && (!old.gatewayId().equals(gateway) || old.port()!=port)) protectRoute(data,List.of(id));
                         if (adding()) write(c,"INSERT INTO bus(bus_id,gateway_id,port_no,timeout_ms,guard_ms) VALUES(?,?,?,?,?)",
                                 id,gateway,port,timeout,guard);
@@ -459,7 +481,7 @@ public final class NetworkStore {
                         enabled = flag;
                         if (data.buses().stream().noneMatch(b -> b.id().equals(bus))) throw invalid("请选择本站线路");
                         for (var d : data.devices()) if (!d.id().equals(id) && d.busId().equals(bus) && d.slave()==slave)
-                            throw conflict("线路 " + bus + " 的从站 " + slave + " 已由 " + d.id() + " 占用");
+                            throw conflict("线路 " + bus + " 的从站 " + slave + " 已由 " + d.code() + " 占用");
                         if (old != null && old.history() && (!old.busId().equals(bus) || old.slave()!=slave))
                             throw conflict("已有历史，不能原地更换线路或从站，请停用原设备后另建档案");
                         if (old != null && old.activeAlarm() && !enabled) throw conflict("活动告警未恢复，不能停用");
@@ -479,10 +501,10 @@ public final class NetworkStore {
             String phone = field("phone",32,false);
             if (!phone.isEmpty() && !phone.matches("[+0-9 ()-]{5,32}")) throw invalid("联系电话格式无效");
             write(c, """
-                    INSERT INTO network_change(revision,station_id,kind,object_id,action_name,display_name,binding_info,
+                    INSERT INTO network_change(revision,station_id,kind,object_id,business_code,action_name,display_name,binding_info,
                         enabled,location,manufacturer,model,owner_name,phone,site_address,remarks,sort_no,changed_at,changed_by,request_id)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    """,data.revision()+1,data.stationId(),kind.equals("position") || kind.equals("loops") ? "devices" : kind,id,action,name,binding,enabled?1:0,field("location",100,false),
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """,data.revision()+1,data.stationId(),objectKind,id,code,action,name,binding,enabled?1:0,field("location",100,false),
                     field("manufacturer",100,false),field("model",100,false),field("owner",100,false),phone,
                     field("siteAddress",100,false),field("remarks",256,false),body.containsKey("sort")?number("sort",0,999999):0,
                     System.currentTimeMillis(),StationActor.current(),trace);
@@ -496,7 +518,7 @@ public final class NetworkStore {
 
         private static void protectRoute(Inventory data, List<String> buses) {
             for (var d : data.devices()) if (buses.contains(d.busId()) && d.history())
-                throw conflict("设备 " + d.id() + " 已固定物理归属，不能改绑线路或网关标识");
+                throw conflict("设备 " + d.code() + " 已固定物理归属，不能改绑线路或网关标识");
         }
     }
 }

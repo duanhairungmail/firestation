@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode}=useCodes()
 import {computed, onUnmounted, ref, watch} from 'vue'
 import {labels, message, request, time, type Module, type Station} from './api'
 import {inventory, type Inventory} from './network'
@@ -156,7 +158,7 @@ function save() {
 }
 function remove(row:Rule|Template) {
   const isRule='deviceId' in row
-  const title=isRule?row.deviceId+' '+scope(row)+' '+label(row.type):row.content
+  const title=isRule?deviceCode(row.deviceId)+' '+scope(row)+' '+label(row.type):row.content
   if(!window.confirm('确认删除「'+title+'」？')) return
   void run(async()=>{
     const path=(isRule?'alarm-rules/':'alarm-templates/')+row.id
@@ -194,7 +196,7 @@ function remove(row:Rule|Template) {
         <div class="bar">
           <select v-if="view==='rules'" aria-label="筛选规则设备" v-model="deviceFilter">
             <option value="">全部设备</option>
-            <option v-for="d in devices" :key="d.id" :value="d.id">{{d.id}} · {{d.name}}</option>
+            <option v-for="d in devices" :key="d.id" :value="d.id">{{d.code}} · {{d.name}}</option>
           </select>
           <select aria-label="筛选信号类型" v-model="filter">
             <option value="">全部信号</option><option v-for="t in types" :key="t" :value="t">{{label(t)}}</option>
@@ -205,7 +207,7 @@ function remove(row:Rule|Template) {
         </div>
         <div class="config-list" v-if="view==='rules'">
           <article v-for="r in shownRules" :key="r.id">
-            <div><b>{{r.deviceId}} · {{scope(r)}}</b><small>{{label(r.type)}} · {{condition(r)}}</small></div>
+            <div><b>{{deviceCode(r.deviceId)}} · {{scope(r)}}</b><small>{{label(r.type)}} · {{condition(r)}}</small></div>
             <div><span :class="r.enabled?'FRESH':'warning'">{{r.enabled?'已启用':'已停用'}}</span> · v{{r.revision}}
               <small>{{r.enabled?(r.sound?'允许声音':'仅文字'):'内置提示'}}</small></div>
             <div>{{templates.find(t=>t.id===r.templateId)?.content||'内置文案'}}<small>{{time(r.updatedAt).slice(0,19)}}</small></div>
@@ -216,7 +218,7 @@ function remove(row:Rule|Template) {
         <div v-else class="config-list">
           <article v-for="t in shownTemplates" :key="t.id">
             <div><b>{{label(t.type)}}</b><small>版本 v{{t.revision}}</small></div>
-            <div>关联 {{linked(t.id).length}} 条<small>{{[...new Set(linked(t.id).map(r=>r.deviceId))].join('、')}}</small></div>
+            <div>关联 {{linked(t.id).length}} 条<small>{{[...new Set(linked(t.id).map(r=>deviceCode(r.deviceId)))].join('、')}}</small></div>
             <div>{{t.content}}<small>{{time(t.updatedAt).slice(0,19)}}</small></div>
             <div class="bar"><button @click="editTemplate(t)">编辑</button><button :disabled="!!linked(t.id).length" title="被规则或历史事件引用时不能删除" @click="remove(t)">删除</button></div>
           </article>
@@ -239,7 +241,7 @@ function remove(row:Rule|Template) {
         <template v-if="rule">
           <div class="rule-grid">
             <label>作用设备<select aria-label="作用设备" :disabled="!!rule.id" v-model="rule.deviceId">
-              <option v-for="d in devices" :key="d.id" :value="d.id">{{d.id}} · {{d.name}}{{d.enabled?'':'（停用）'}}</option>
+              <option v-for="d in devices" :key="d.id" :value="d.id">{{d.code}} · {{d.name}}{{d.enabled?'':'（停用）'}}</option>
             </select></label>
             <label>信号类型<select aria-label="规则信号" :disabled="!!rule.id" v-model="rule.type" @change="changeType">
               <option v-for="t in types" :key="t" :value="t">{{label(t)}}</option>
@@ -275,7 +277,7 @@ function remove(row:Rule|Template) {
               <button :disabled="changed||(!available&&rule.enabled)" @click="simulate">预览规则</button>
               <small>仅预览，不记录或发声</small>
             </div>
-            <small>{{rule.deviceId}} · {{scope(rule)}} · 状态原字（十六进制）　<code>{{words.map(w=>w.toString(16).padStart(4,'0')).join(' ')}}</code></small>
+            <small>{{deviceCode(rule.deviceId)}} · {{scope(rule)}} · 状态原字（十六进制）　<code>{{words.map(w=>w.toString(16).padStart(4,'0')).join(' ')}}</code></small>
             <p v-if="preview?.policy" class="preview-result">{{alarmName({module,type:preview.signal})}} · {{preview.policy.version}} · {{preview.policy.sound?'允许声音':'仅文字'}}　{{preview.policy.content||'内置文案'}}</p>
             <p v-else-if="preview" class="preview-result">样本未触发该信号，无告警提示。</p>
           </div>

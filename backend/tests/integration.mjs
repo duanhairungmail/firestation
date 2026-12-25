@@ -89,9 +89,9 @@ async function checkNetwork(dialog, content) {
     await input('id').fill(id)
     await input('name').fill(name)
   }
-  async function save(id) {
+  async function save(id,code=id) {
     await button('保存').click()
-    await content.getByText(id+' 已保存').waitFor()
+    await content.getByText(code+' 已保存').waitFor()
     await row(id).waitFor()
   }
   const menu = text => dialog.locator('.sections').getByText(text,{exact:true}).click()
@@ -104,6 +104,10 @@ async function checkNetwork(dialog, content) {
   await save('GW3')
   assert.match(await row('GW3').innerText(),/firetopic\/sim-west\/up/)
   await page.screenshot({path:'target/online-gateways.png'})
+  await button('修改').click()
+  await input('id').fill('WEST')
+  await save('GW3','WEST')
+  assert.match(await row('GW3').innerText(),/WEST/)
   await button('管理线路').click()
   await add('线路','L3','西区线路')
   await input('gateway').selectOption('GW3')
@@ -111,7 +115,9 @@ async function checkNetwork(dialog, content) {
   await save('L3')
   await button('修改').click()
   await input('timeoutMs').fill('1000')
-  await save('L3')
+  await input('id').fill('BUS-W')
+  await save('L3','BUS-W')
+  assert.match(await row('L3').innerText(),/WEST/)
   assert.match(await row('L3').innerText(),/1000/)
   await page.screenshot({path:'target/online-lines.png'})
   await menu('设备管理')
@@ -126,6 +132,9 @@ async function checkNetwork(dialog, content) {
   await page.screenshot({path:'target/online-device-edit.png'})
   await save('S-W')
   await button('修改').click()
+  await input('id').fill('C-A')
+  assert.ok(await button('保存').isDisabled())
+  await input('id').fill('DEV-W')
   await input('name').fill('西区一号')
   // 另一个窗口先改了安装位置。本地名称保留，合并后仍需用户显式保存。
   const {stationId,revision}=await (await page.request.get(base+'/api/v1/network')).json()
@@ -135,7 +144,8 @@ async function checkNetwork(dialog, content) {
   await button('保留修改并继续编辑').click()
   assert.equal(await input('name').inputValue(),'西区一号')
   assert.equal(await input('location').inputValue(),'一楼配电室')
-  await save('S-W')
+  assert.equal(await input('id').inputValue(),'DEV-W')
+  await save('S-W','DEV-W')
   await page.setViewportSize({width:1440,height:900})
   await page.screenshot({path:'target/online-management.png'})
   await page.setViewportSize({width:1280,height:720})
@@ -144,17 +154,17 @@ async function checkNetwork(dialog, content) {
   const download = page.waitForEvent('download')
   await button('导出 CSV').click()
   const csv = readFileSync(await (await download).path(),'utf8')
-  assert.ok(csv.includes('西区一号') && !csv.includes('S-A'))
+  assert.ok(['DEV-W','WEST','BUS-W'].every(code=>csv.includes(code)) && csv.includes('西区一号') && !csv.includes('S-A'))
   await button('查看设备台账').click()
   await dialog.waitFor({state:'detached'})
   await page.locator('.ledger').getByText(/西区一号/).first().waitFor()
   await page.locator('#device-nav').click()
-  for (const [tab,id] of [['设备管理','S-W'],['通信线路','L3'],['网关管理','GW3']]) {
+  for (const [tab,id,code] of [['设备管理','S-W','DEV-W'],['通信线路','L3','BUS-W'],['网关管理','GW3','WEST']]) {
     await menu(tab)
     await row(id).click()
     page.once('dialog', d => d.accept())
     await button('删除').click()
-    await content.getByText(id+' 已删除').waitFor()
+    await content.getByText(code+' 已删除').waitFor()
   }
   console.log('网关主题、线路计时、跨模块地址校验、设备增改、筛选、导出、台账联动和删除通过')
 }

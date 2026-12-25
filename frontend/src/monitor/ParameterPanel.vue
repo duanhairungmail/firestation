@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode,lineCode}=useCodes()
 import {computed,onUnmounted,ref,watch} from 'vue'
 import {devicePath,message,RequestError,time,type Module,type Station} from './api'
 import {operation,parameters,settingResults,states,type Receipt} from './operations'
@@ -175,7 +177,7 @@ async function query() {
 <div class="parameters">
   <div class="bar">
     <select :value="id" aria-label="参数设备" :disabled="!!busy" @change="selectDevice">
-      <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">{{d.deviceId}} · {{d.busId}} / 从站 {{d.slave}}</option>
+      <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">{{deviceCode(d.deviceId)}} · {{lineCode(d.busId)}} / 从站 {{d.slave}}</option>
     </select>
     <b :class="valid?'FRESH':'warning'">{{device?states[state]||state:'暂无可用设备'}}</b>
     <span class="spacer"></span>
@@ -213,7 +215,7 @@ async function query() {
     </div>
     <p v-if="problem && !busy && !error" role="alert">{{problem}}</p>
     <div v-if="review" class="review">
-      <div class="bar"><strong>核对 {{id}} · {{device?.busId}} / 从站 {{device?.slave}} · {{groups[group]}}</strong>
+      <div class="bar"><strong>核对 {{deviceCode(id)}} · {{lineCode(device?.busId??'')}} / 从站 {{device?.slave}} · {{groups[group]}}</strong>
         <span class="spacer"></span><button @click="review=false">取消</button>
         <button class="active" :disabled="!canWrite" @click="write">确认写入</button>
       </div>

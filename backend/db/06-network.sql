@@ -4,6 +4,7 @@ CREATE TABLE network_change (
     station_id VARCHAR(8) NOT NULL,
     kind VARCHAR(16) NOT NULL,
     object_id VARCHAR(32) NOT NULL,
+    business_code VARCHAR(32),
     action_name VARCHAR(16) NOT NULL,
     display_name VARCHAR(64) NOT NULL,
     binding_info VARCHAR(256) NOT NULL,

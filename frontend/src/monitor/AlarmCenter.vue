@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useCodes} from './displayCodes'
+const {deviceCode}=useCodes()
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { message, time, type Station } from './api'
 import { alarmName, operation, scope, type Alarm, type AlarmDetails, type ResultPage, type Totals } from './operations'
@@ -105,10 +107,10 @@ async function confirmAlarm(a:Alarm) {
 function exportRows() {
   const rows = stats.value ? [
     ['设备','累计事件','活动','已恢复','未确认'],
-    ...stats.value.map(s=>[s.deviceId,s.total,s.active,s.total-s.active,s.unconfirmed])
+    ...stats.value.map(s=>[deviceCode(s.deviceId),s.total,s.active,s.total-s.active,s.unconfirmed])
   ] : [
     ['事件编号','设备','范围','位置','类型','首次发生','末次异常','次数','确认时间','确认人','恢复时间','规则版本','告警文案','规则声音','规则编号','模板编号'],
-    ...(page.value?.items??[]).map(a=>[a.alarmId,a.deviceId,scope(a),a.location,alarmName(a),time(a.firstAt),
+    ...(page.value?.items??[]).map(a=>[a.alarmId,deviceCode(a.deviceId),scope(a),a.location,alarmName(a),time(a.firstAt),
       time(a.lastAt),a.occurrences,time(a.confirmedAt),a.confirmedBy,time(a.recoveredAt),a.ruleVersion,a.content??'',a.sound===false?'关闭':'允许',a.ruleId??'',a.templateId??''])
   ]
   downloadCsv(views[view.value]+'-UTC+8-第'+(offset.value/size+1)+'页.csv',rows)
@@ -127,7 +129,7 @@ const item = computed(()=>detail.value?.alarm)
     <template v-if="item">
       <div class="bar">
         <button :disabled="saving" @click="load(offset)">返回列表</button>
-        <h3>{{item.deviceId}} · {{scope(item)}} · {{alarmName(item)}}</h3>
+        <h3>{{deviceCode(item.deviceId)}} · {{scope(item)}} · {{alarmName(item)}}</h3>
         <strong :class="item.recoveredAt?'FRESH':'hot'">{{item.recoveredAt?'已恢复':'活动中'}}</strong>
         <span class="spacer"></span><button :disabled="saving || !ids.includes(item.deviceId)" @click="emit('device',item)">{{ids.includes(item.deviceId)?'查看设备':'设备已停用'}}</button>
       </div>
@@ -156,7 +158,7 @@ const item = computed(()=>detail.value?.alarm)
         <span class="spacer"></span><button :disabled="!!error || !(stats?.length || page?.items.length)" @click="exportRows">导出本页 CSV</button>
       </div>
       <form class="bar" @submit.prevent="load()">
-        <select aria-label="告警设备" v-model="device"><option value="">全站设备</option><option v-for="id in ids" :key="id">{{id}}</option></select>
+        <select aria-label="告警设备" v-model="device"><option value="">全站设备</option><option v-for="id in ids" :key="id" :value="id">{{deviceCode(id)}}</option></select>
         <select aria-label="告警回路" v-model="loop" :disabled="!loops.length"><option value="">全部范围</option>
           <option v-for="n in loops" :key="n" :value="String(n)">{{n}} 路</option></select>
         <label>首次发生 <input aria-label="告警起点" type="datetime-local" step="1" v-model="start"></label>
@@ -168,12 +170,12 @@ const item = computed(()=>detail.value?.alarm)
       <div class="ops-table" v-if="stats || page">
         <table v-if="stats"><thead><tr><th>设备</th><th>累计事件</th><th>活动</th><th>已恢复</th><th>未确认</th></tr></thead>
           <tbody><tr v-for="s in stats" :key="s.deviceId" :data-stat="s.deviceId">
-            <td>{{s.deviceId}}</td><td>{{s.total}}</td><td>{{s.active}}</td><td>{{s.total-s.active}}</td><td>{{s.unconfirmed}}</td>
+            <td>{{deviceCode(s.deviceId)}}</td><td>{{s.total}}</td><td>{{s.active}}</td><td>{{s.total-s.active}}</td><td>{{s.unconfirmed}}</td>
           </tr></tbody>
         </table>
         <table v-if="page"><thead><tr><th>首次发生</th><th>设备 / 范围</th><th>位置</th><th>类型</th><th>次数</th><th>状态</th><th>确认人</th><th>操作</th></tr></thead>
           <tbody><tr v-for="a in page.items" :key="a.alarmId" :data-alarm="a.type">
-            <td>{{time(a.firstAt).slice(0,19)}}</td><td>{{a.deviceId}} · {{scope(a)}}</td><td>{{a.location || '—'}}</td>
+            <td>{{time(a.firstAt).slice(0,19)}}</td><td>{{deviceCode(a.deviceId)}} · {{scope(a)}}</td><td>{{a.location || '—'}}</td>
             <td>{{alarmName(a)}}<small class="alarm-text" v-if="a.content">{{a.content}}</small></td><td>{{a.occurrences}}</td><td><b :class="a.recoveredAt?'FRESH':'hot'">{{a.recoveredAt?'已恢复':'活动中'}}</b> · {{a.confirmedAt?'已确认':'未确认'}}</td>
             <td>{{a.confirmedBy || '—'}}</td><td><button @click="load(offset,a.alarmId)">{{a.confirmedAt?'详情':'详情与确认'}}</button></td>
           </tr></tbody>
