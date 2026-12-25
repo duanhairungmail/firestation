@@ -5,13 +5,14 @@ import {csvRows,downloadParts} from './csv'
 import PeripheralRef from './PeripheralRef.vue'
 import {names,status,type Peripheral,type Meter,type Batch,type PowerAlarm} from './peripherals'
 
-const props=defineProps<{operator?:boolean,items:Peripheral[],module:Module,initial:Meter,now:number}>()
+const props=defineProps<{operator?:boolean,items:Peripheral[],module:Module,initial:Meter,serverOffset:number}>()
 const emit=defineEmits<{back:[],refresh:[]}>()
 const type=ref(props.initial)
 const meter=computed(()=>props.items.find(p=>p.type===type.value))
 const latest=computed(()=>meter.value?.batch)
 const alarms=ref(false)
-const from=ref(time(props.now).slice(0,10))
+const today=()=>time(props.serverOffset+performance.now()).slice(0,10)
+const from=ref(today())
 const to=ref(from.value)
 const order=ref('desc')
 const page=ref(1)
@@ -38,7 +39,7 @@ function inspect(batch:Batch,alarm:PowerAlarm|null=null) {
   event.value=alarm??undefined
 }
 function reset() {
-  to.value=from.value=time(props.now).slice(0,10)
+  to.value=from.value=today()
   order.value='desc'
   query()
 }
@@ -96,7 +97,9 @@ async function exportAll() {
   } catch(e) {if(!signal.aborted) error.value=message(e)}
   finally {exporting.value=false}
 }
+const confirming=ref(false)
 async function confirmAlarm(a:PowerAlarm) {
+  confirming.value=true
   busy.value=true
   error.value=''
   try {
@@ -106,8 +109,17 @@ async function confirmAlarm(a:PowerAlarm) {
     if(record) Object.assign(record,result)
     emit('refresh')
   } catch(e) {error.value=message(e)}
-  finally {busy.value=false}
+  finally {busy.value=confirming.value=false}
 }
+watch([from,to],()=>{
+  controller?.abort()
+  busy.value=false
+  report.value=undefined
+  focus.value=undefined
+  event.value=undefined
+  page.value=1
+  base=error.value=''
+},{flush:'sync'})
 watch([type,alarms],()=>{report.value=undefined;focus.value=undefined;query()},{immediate:true})
 </script>
 
@@ -143,7 +155,7 @@ watch([type,alarms],()=>{report.value=undefined;focus.value=undefined;query()},{
     <button v-if="exporting" @click="controller?.abort()">取消导出</button>
   </div>
   <form class="bar" @submit.prevent="query">
-    <label>从 <input type="date" v-model="from" required></label><label>至 <input type="date" v-model="to" required></label>
+    <label>从 <input type="date" v-model="from" :disabled="exporting||confirming" required></label><label>至 <input type="date" v-model="to" :disabled="exporting||confirming" required></label>
     <select aria-label="时间排序" v-model="order" :disabled="busy||exporting" @change="query">
       <option value="desc">时间倒序</option><option value="asc">时间正序</option>
     </select>
@@ -184,7 +196,7 @@ watch([type,alarms],()=>{report.value=undefined;focus.value=undefined;query()},{
           <td><button @click="inspect(r.batch,r.event)">{{r.event.confirmedAt?'已确认':'待确认'}} · 详情</button></td></template>
         <template v-else><td v-for="k in keys" :key="k">{{r.batch.values[k]??'缺测'}}</td></template>
       </tr>
-      <tr v-if="!rows.length"><td colspan="9">{{busy?'查询中…':error?'查询未完成':'区间内无记录'}}</td></tr>
+      <tr v-if="!rows.length"><td colspan="9">{{busy?'查询中…':error?'查询未完成':report?'区间内无记录':'请点击查询'}}</td></tr>
     </tbody></table>
   </div>
   <div class="bar" v-if="report">

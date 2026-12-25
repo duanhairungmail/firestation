@@ -26,7 +26,7 @@ const titles = {
 export type Section = keyof typeof titles
 const props = defineProps<{
   account:string, floorView?:FloorView, events:(id:string)=>Alarm[],
-  powerType:Meter, peripherals:Peripheral[], links:Link[],
+  serverOffset:number, powerType:Meter, peripherals:Peripheral[], links:Link[],
   initial: Section, station: Station, references:ReferenceState, module: Module, device?: Latest, loop: number, error: string, state:(id:string)=>string
 }>()
 const emit = defineEmits<{mapDetail:[string,number,FloorView], refreshPeripherals:[], close: [], ledger: [], alarms:['history'|'stats'], profile:[StationProfile], network:[], detail:[string,number?], display:[Display]}>()
@@ -128,7 +128,7 @@ const preview = computed(() => pending.value[tab.value])
       <UserPanel v-else-if="tab==='users'" ref="users" :account="account"/>
       <LogPanel v-else-if="tab==='audit'" :station-id="station.stationId"/>
       <PowerPanel v-else-if="tab==='power'" :items="peripherals" :module="module" :initial="powerType"
-        :now="station.serverTime" @refresh="emit('refreshPeripherals')" @back="close"/>
+        :server-offset="serverOffset" @refresh="emit('refreshPeripherals')" @back="close"/>
       <ContactPanel v-else-if="tab==='io'" :item="peripherals.find(p=>p.type==='io')" :module="module" :links="links"
         :station="station" @refresh="emit('refreshPeripherals')"/>
       <AlarmConfigPanel v-else-if="tab==='config'" ref="alarmPanel" :station="station" :module="module"

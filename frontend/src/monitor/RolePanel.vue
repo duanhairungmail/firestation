@@ -121,7 +121,7 @@ function exportStats() {
         </table><p v-else>所选时间范围内没有告警记录</p>
       </template>
     </section>
-    <OperatorPower v-else-if="tab==='power'" :now="station.serverTime" @back="tab='history'"/>
+    <OperatorPower v-else-if="tab==='power'" :server-offset="offset" @back="tab='history'"/>
   </main>
 </div>
 </template>

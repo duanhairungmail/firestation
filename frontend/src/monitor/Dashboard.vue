@@ -307,7 +307,7 @@ function openDevice(id: string, no = 1) {
 }
 function visibility() {
   if (document.hidden) stop()
-  else if (!error.value) refresh()
+  else if (guest || !error.value) refresh()
 }
 watch(records, value => value ? stop() : refresh())
 document.addEventListener('visibilitychange', visibility)
@@ -702,7 +702,7 @@ refresh()
     <p v-else-if="ready">暂无活动告警</p>
   </div>
 </dialog>
-<Management v-if="account && section" :account="account" :events="events" :floor-view="mapContext" @map-detail="mapDetail" :power-type="powerType" :peripherals="peripherals" :links="links" @refresh-peripherals="refreshPeripherals" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
+<Management v-if="account && section" :server-offset="station.serverTime-syncedAt" :account="account" :events="events" :floor-view="mapContext" @map-detail="mapDetail" :power-type="powerType" :peripherals="peripherals" :links="links" @refresh-peripherals="refreshPeripherals" :references="references" :initial="section" :station="station" :module="module" :device="focus" :loop="loop" :state="state"
   :error="error" @profile="applyProfile" @close="section=undefined;mapContext=undefined" @ledger="home(true)" @alarms="alarms($event)"
   @network="homeAfterChange" @detail="managedDetail" @display="applyDisplay"/>
 <AlarmCenter v-if="account && center" :initial="center.view" :device="center.device" :alarm-id="center.alarmId" :station="station" :revision="snapshot?.active" :warning="warning"

@@ -126,6 +126,7 @@ ALTER TABLE sim_control ALTER COLUMN request_frame TYPE VARCHAR(96);
 | 方法和路径 | 用途 |
 | --- | --- |
 | GET /operations/status | 每台设备的采样结果、最近尝试和有效时间、上次有效原帧。状态未验证时不能把空列表当作设备正常 |
+| GET /alarms/snapshot | 管理员首页只读快照，无参数。data.status 为设备状态，data.active 为全部活动事件，data.unconfirmed 为未确认总数（含已恢复）。后两者来自同一可重复读事务。公共屏继续使用脱敏的 GET /live/alerts |
 | GET /alarms/active | 尚未恢复的事件 |
 | GET /alarms/unconfirmed | 尚未确认的事件，含已恢复未确认 |
 | GET /alarms/history | 全部历史。列表按首次发生时间倒序，支持 deviceId、loopNo、from、to、limit、offset |

@@ -107,35 +107,17 @@ export function useOperations(station: Ref<Station>, liveOnly=false) {
       error.value = '告警更新延迟'
     }, 4500)
     try {
-      if (liveOnly) {
-        const result = await request<NonNullable<typeof snapshot.value>>('live/alerts',signal)
-        if (!devices.every(id=>result.status.some(s=>s.deviceId===id))) throw new Error('设备状态不完整')
-        if (!signal.aborted) {
-          snapshot.value = result
-          ready.value = true
-          error.value = ''
-        }
-        return
-      }
-      const [status, stats, page] = await Promise.all([
-        operation<Observation[]>('operations/status',signal),
-        operation<Totals[]>('alarms/stats',signal),
-        operation<ResultPage<Alarm>>('alarms/active?limit=100',signal),
-      ])
-      if (!devices.every(id=>status.some(s=>s.deviceId===id))) throw new Error('设备状态不完整')
-      // 多页间发生变化时保留旧快照，下一轮重取，避免漏项被显示为恢复。
-      const active = page.items
-      let more = page.hasMore
-      while (more) {
-        if (active.length > devices.length * 22) throw new Error('活动事件超出设备范围')
-        const next = await operation<ResultPage<Alarm>>('alarms/active?limit=100&offset='+active.length, signal)
-        active.push(...next.items)
-        more = next.hasMore
-      }
-      if (new Set(active.map(a=>a.alarmId)).size !== active.length ||
-          stats.reduce((n,s)=>n+s.active,0) !== active.length) throw new Error('告警正在变化，正在重新核对')
+      type Snapshot = NonNullable<typeof snapshot.value>
+      const result = liveOnly ? await request<Snapshot>('live/alerts',signal)
+        : await operation<Snapshot>('alarms/snapshot',signal)
+      if (!devices.every(id=>result.status.some(s=>s.deviceId===id))) throw new Error('设备状态不完整')
+      if (!liveOnly && result.active.length > devices.length * 22) throw new Error('活动事件超出设备范围')
+      if (!Number.isSafeInteger(result.unconfirmed) || result.unconfirmed<0 ||
+          new Set(result.active.map(a=>a.alarmId)).size !== result.active.length ||
+          result.active.filter(a=>a.confirmedAt==null).length>result.unconfirmed)
+        throw new Error('告警快照不一致，正在重新核对')
       if (signal.aborted) return
-      snapshot.value = {status, active, unconfirmed:stats.reduce((n,s)=>n+s.unconfirmed,0)}
+      snapshot.value = result
       ready.value = true
       error.value = ''
     } catch (e) {

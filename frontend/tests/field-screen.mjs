@@ -15,6 +15,7 @@ export async function checkFieldScreen(page,station,devices) {
     'station/profile':{stationId:station.stationId,revision:1,fields:{name:station.name,code:'A',address:'',user:'',server:'',mqtt:''}},
     peripherals:['ac','dc','io'].map((type,i)=>({type,view:'bound',deviceId:'P-'+i,quality:'FRESH',remainingMs:60000,
       batch:{receivedAt:station.serverTime,values:{voltage:i?110:220},channels:[],sampleId:'B-'+i},links:[]})),
+    'alarms/snapshot':{simulation:true,data:{active:items,unconfirmed:3,status:devices.map((d,i)=>({deviceId:d.deviceId,state:i===1?'OFFLINE':'VALID'}))}},
     'operations/status':{simulation:true,data:devices.map((d,i)=>({deviceId:d.deviceId,state:i===1?'OFFLINE':'VALID'}))},
     'alarms/stats':{simulation:true,data:[{deviceId,active:3,unconfirmed:3,total:3}]},
     'alarms/active':{simulation:true,data:{items,hasMore:false}}

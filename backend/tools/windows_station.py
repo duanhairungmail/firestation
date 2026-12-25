@@ -19,6 +19,7 @@ HOST = '127.0.0.1'
 HIDDEN = sp.CREATE_NO_WINDOW
 PYTHONW = Path(sys.executable).with_name('pythonw.exe')
 STOP = HOME / 'stop.request'
+STATE = HOME / 'shutdown.json'
 LOCK = HOME / 'station.lock'
 CONFIG = HOME / 'instance.json'
 VAULT = HOME / 'credentials.dpapi'
@@ -119,8 +120,18 @@ def database(cfg, bootstrap=False):
 def initialize(cfg, keys, ddl):
     # 新目录只初始化一次。首次设置随机口令、建库、逐表授权期间不开 TCP。
     init = launch(mysql_args(cfg) + ['--initialize-insecure'], 'mysql')
-    if init.wait(timeout=120):
-        raise RuntimeError('初始化失败，请查看 mysql.log')
+    try:
+        code = init.wait(timeout=120)
+    except sp.TimeoutExpired as error:
+        if init.poll() is None:
+            init.terminate()
+        try:
+            init.wait(timeout=30)
+        except sp.TimeoutExpired as pending:
+            raise RuntimeError(f'初始化超时，进程 {init.pid} 退出未确认，请核对 {HOME} 下的 mysql.log，保留现场') from pending
+        raise RuntimeError(f'初始化超时，进程已退出。请保留 {HOME} 并核对 mysql.log，勿覆盖安装') from error
+    if code:
+        raise RuntimeError(f'初始化失败（退出码 {code}），请保留 {HOME} 并核对 mysql.log')
     db = database(cfg, True)
     try:
         wait_for(lambda: sql(cfg, 'SELECT 1;', 'root', memory=True), process=db)
@@ -249,6 +260,74 @@ def running():
     return False
 
 
+def publish(path, text):
+    pending = path.with_name(path.name + '.' + secrets.token_hex(8))
+    pending.write_text(text, encoding='utf-8')
+    pending.replace(path)
+
+
+def shutdown(cfg, app, db, keys):
+    # 即使 Java 退出异常，也要尝试正常关闭本实例的数据库。
+    try:
+        stop_java(app)
+    finally:
+        if db and db.poll() is None:
+            sql(cfg, 'SHUTDOWN;', 'station_stop', keys['stop'], True)
+            db.wait(timeout=40)
+    codes = {'java': app.poll() if app else None, 'mysql': db.poll() if db else None}
+    if (app and codes['java'] != 0) or (db and codes['mysql'] != 0):
+        raise RuntimeError(f'子进程未正常退出 {codes}')
+
+
+def verify_stopped(cfg, request=None, *, starting=False):
+    # 兼容首次启动前尚无状态文件的安装。收到停机请求后必须有本次回执。
+    state = None
+    if STATE.exists():
+        state = json.loads(STATE.read_text(encoding='utf-8'))
+        if not isinstance(state, dict):
+            raise RuntimeError(f'停机记录无效，请核对 {STATE}')
+    # 非停机期间系统掉电不会产生回执。只允许无未决停机请求的独立启动走端口检查。
+    if starting and state == {'status': 'running'} and not STOP.exists():
+        state = None
+    if state is not None or request:
+        if (not state or state.get('status') != 'stopped' or (request and state.get('request') != request)
+                or any(key not in state or state[key] not in (0, None) for key in ('java', 'mysql'))):
+            raise RuntimeError(f'未确认本站正常停机，请核对 {HOME} 下的 supervisor.log 和 mysql.log')
+    check_free(cfg['http'])
+    check_free(cfg['port'])
+
+
+def stop_station(cfg):
+    request = None
+    if running():
+        request = secrets.token_hex(16)
+        publish(STOP, request)
+        wait_for(lambda: not running(), 150)
+    verify_stopped(cfg, request)
+
+
+def finish_shutdown(cfg, app, db, keys):
+    request = None
+    status = 'failed'
+    try:
+        try:
+            request = STOP.read_text(encoding='utf-8') if STOP.exists() else None
+        finally:
+            shutdown(cfg, app, db, keys)
+    except Exception:
+        logging.exception('停机失败 request=%s', request)
+        raise
+    else:
+        status = 'stopped'
+    finally:
+        result = dict(status=status, request=request, java=app.poll() if app else None,
+                      mysql=db.poll() if db else None)
+        publish(STATE, json.dumps(result))
+        logging.info('停机结果 %s', result)
+    if request is not None:
+        STOP.unlink(missing_ok=True)
+
+
 def supervise(cfg):
     # 全生命周期持有文件锁。停止只走本目录标记，不按进程名或端口结束其他实例。
     guard = lock()
@@ -256,9 +335,17 @@ def supervise(cfg):
         return
     logging.basicConfig(filename=HOME / 'supervisor.log', format='%(asctime)s %(message)s',
                         encoding='utf-8', level=logging.INFO)
-    db = app = None
+    db = app = keys = None
     try:
-        STOP.unlink(missing_ok=True)
+        verify_stopped(cfg, starting=True)
+        # 旧安装的停机标记为空，新请求始终包含唯一编号。
+        if STOP.exists() and STOP.stat().st_size == 0:
+            STOP.unlink()
+        publish(STATE, json.dumps({'status': 'running'}))
+    except Exception:
+        guard.close()
+        raise
+    try:
         keys = credentials()
         while not STOP.exists():
             if db is None or db.poll() is not None:
@@ -278,11 +365,7 @@ def supervise(cfg):
         raise
     finally:
         try:
-            stop_java(app)
-            if db and db.poll() is None:
-                sql(cfg, 'SHUTDOWN;', 'station_stop', keys['stop'], True)
-                db.wait(timeout=40)
-            logging.info('站端及数据库已停止')
+            finish_shutdown(cfg, app, db, keys)
         finally:
             guard.close()
 
@@ -311,15 +394,12 @@ def main():
         print('admin  ' + credentials()['admin'])
         return
     if action in ('stop', 'restart'):
-        if running():
-            STOP.touch()
-            wait_for(lambda: not running(), 80)
+        stop_station(cfg)
         if action == 'stop':
             print('常驻管理进程已停止')
             return
     if action in ('start', 'restart') and not running():
-        check_free(cfg['http'])
-        check_free(cfg['port'])
+        verify_stopped(cfg, starting=True)
         worker = launch([PYTHONW, '-I', '-B', 'windows_station.py', 'serve'], 'startup')
         wait_for(running, 15, worker)
     if not running():

@@ -73,12 +73,18 @@ public final class OperationsController {
         StationController.parameters(request);
         var status = runtime.operations().status().stream()
                 .map(s -> new LiveState(s.deviceId(),s.state(),s.lastValidAt())).toList();
-        var totals = store.stats(new Filter(null,null,0,Long.MAX_VALUE,"history"));
-        int expected = Math.toIntExact(totals.stream().mapToLong(OperationStore.Stats::active).sum());
-        var active = store.alarms(new Filter(null,null,0,Long.MAX_VALUE,"active"),expected+1,0).stream()
+        var snapshot = store.snapshot();
+        var active = snapshot.active().stream()
                 .map(a -> new LiveAlarm(a.alarmId(),a.deviceId(),a.module(),a.loopNo(),a.type(),a.firstAt(),a.confirmedAt(),a.sound())).toList();
-        if (expected!=active.size()) throw new ResponseStatusException(CONFLICT,"告警正在变化，请稍后重试");
-        return Map.of("status",status,"active",active,"unconfirmed",totals.stream().mapToLong(OperationStore.Stats::unconfirmed).sum());
+        return Map.of("status",status,"active",active,"unconfirmed",snapshot.unconfirmed());
+    }
+
+    @GetMapping("/alarms/snapshot")
+    public Object snapshot(HttpServletRequest request) {
+        String trace = authorize(request);
+        var status = runtime.operations().status();
+        var snapshot = store.snapshot();
+        return result(trace, Map.of("status",status,"active",snapshot.active(),"unconfirmed",snapshot.unconfirmed()));
     }
 
     @GetMapping("/alarms/stats")

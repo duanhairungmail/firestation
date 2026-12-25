@@ -73,6 +73,10 @@ def test(folder):
         print('端口冲突保护、重复安装拒绝、单实例、正式身份、授权、登录及同库重启通过')
     finally:
         run('stop')
+    receipt = json.loads(station.STATE.read_text())
+    assert receipt['request'] and not station.STOP.exists()
+    assert receipt == dict(status='stopped', request=receipt['request'], java=0, mysql=0)
+    run('stop')
     for endpoint in (cfg['http'], cfg['port']):
         station.check_free(endpoint)
     for file in station.HOME.glob('*.log'):

@@ -26,15 +26,17 @@ def check(db, sql, port):
         device = 'devices/'+public['deviceId']
         assert root.call('live/'+device+'/latest')['siteAddress']==''
         assert 'active' in root.call('live/alerts')
+        root.call('alarms/snapshot',status=401)
         root.call(device+'/history?block=S01',status=401)
         root.call('users',status=401)
         root.login()
+        assert set(root.call('alarms/snapshot')['data']) == {'status','active','unconfirmed'}
         oper = sign_in('oper',ROLE_PASSWORDS['oper'])
         audit = sign_in('audit',ROLE_PASSWORDS['audit'])
         assert oper.call('workspace')['devices']
         assert set(audit.call('workspace'))=={'name','stationId'}
         for client in (oper,audit):
-            for path in ('station','network','settings','users',device+'/frames','retention','station/profile','station/mqtt'):
+            for path in ('station','network','settings','users','alarms/snapshot',device+'/frames','retention','station/profile','station/mqtt'):
                 client.call(path,status=403)
             for path,method in [('station/profile','PUT'),('station/mqtt','PUT'),('users','POST'),('users','DELETE'),
                                 (device+'/controls','POST'),(device+'/settings','POST'),('io/bindings','PUT')]:

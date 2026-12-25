@@ -198,6 +198,20 @@ public final class OperationStore {
         };
     }
 
+    public record AlarmSnapshot(List<Alarm> active, long unconfirmed) {}
+
+    // 已恢复的事件仍可能未确认。两次普通读必须共享同一快照，不能用活动数代替版本。
+    public AlarmSnapshot snapshot() {
+        return tx(c -> {
+            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            long unconfirmed = query(c, "SELECT COUNT(*) FROM sim_alarm WHERE confirmed_at IS NULL",
+                    r -> r.getLong(1)).getFirst();
+            var active = query(c, eventSelect + " WHERE recovered_at IS NULL ORDER BY first_at DESC,a.alarm_id DESC",
+                    this::alarm);
+            return new AlarmSnapshot(active, unconfirmed);
+        });
+    }
+
     public List<Alarm> alarms(Filter filter, int limit, long offset) {
         var args = new ArrayList<>();
         String clause = where(filter, args);

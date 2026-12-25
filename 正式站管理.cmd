@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+set "result="
 for /f "tokens=2 delims=:" %%P in ('chcp') do set "oldPage=%%P"
 chcp 65001 >nul
 set "manager=%LOCALAPPDATA%\Firestation\production\windows_station.py"
@@ -40,6 +41,8 @@ pause
 cls
 goto end
 :finish
+set "result=%errorlevel%"
 pause
 :end
 if defined oldPage chcp %oldPage% >nul
+if defined result exit /b %result%

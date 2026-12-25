@@ -13,6 +13,7 @@ const network=ref<Inventory>()
 const draft=ref<{revision:string,address:string,username:string,password:string}>()
 const busy=ref(false)
 const visible=ref(false)
+const readError=ref('')
 const error=ref('')
 const notice=ref('')
 const controller=new AbortController()
@@ -41,10 +42,15 @@ async function refresh() {
     const data=await request<Service>(path,signal)
     if(data.stationId!==props.station.stationId) throw new Error('站点编号不一致，请重新登录')
     if(token!==generation) return
+    if(service.value?.revision!==data.revision) notice.value=''
     service.value=data
-    if(!network.value || network.value.revision!==props.station.networkRevision)
-      network.value=await inventory(data.stationId,signal)
-  } catch(e) { if(token===generation) error.value=message(e) }
+    if(!network.value || network.value.revision!==props.station.networkRevision) {
+      const next=await inventory(data.stationId,signal)
+      if(token!==generation) return
+      network.value=next
+    }
+    readError.value=''
+  } catch(e) { if(token===generation) readError.value=message(e) }
   finally {loading=false}
 }
 watch(()=>props.station.networkRevision, refresh)
@@ -93,7 +99,8 @@ async function save(enabled:boolean) {
       </template>
       <small v-if="station.pollingEnabled">建档停采时可修改</small>
     </div>
-    <div v-if="error" role="alert" class="warning">{{error}} <button @click="error='';refresh()">重新读取</button></div>
+    <div v-if="readError" role="alert" class="warning">{{readError}} <button :disabled="busy" @click="refresh">重新读取</button></div>
+    <div v-if="error" role="alert" class="warning">{{error}}</div>
     <div v-if="service?.issue" role="alert" class="warning">{{service.issue}}</div>
     <div v-if="notice" class="FRESH" role="status">{{notice}}</div>
     <template v-if="service">

@@ -392,7 +392,7 @@ async function check() {
   await inject({'S-A':{faults:255}})
   await count(8,14)
   await page.getByText(/设备故障.*5 \/ 8/).waitFor()
-  await page.route('**/operations/status',route=>route.fulfill({status:200,body:'{'}),{times:1})
+  await page.route('**/alarms/snapshot',route=>route.fulfill({status:200,body:'{'}),{times:1})
   await page.getByText(/保留上次告警/).waitFor()
   await count(8,14)
   await page.getByText(/保留上次告警/).waitFor({state:'hidden'})

@@ -9,7 +9,7 @@
     "check": "vue-tsc --noEmit",
     "build": "npm run check && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test:browser": "npm run build && node tests/browser.mjs && node tests/current.mjs",
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/current.mjs && node tests/monitor-regression.mjs",
     "test:desktop": "npm run build && node tests/desktop.mjs",
     "test": "npm run test:browser"
   },

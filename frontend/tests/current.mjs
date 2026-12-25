@@ -64,7 +64,8 @@ try {
       for(const r of items) r.points=r.points.filter(p=>(!q.has('loopNo')||p.scopeNo===Number(q.get('loopNo')))&&(!q.has('metric')||p.metric===q.get('metric')))
       json={items,nextCursor:null,totalBatches:20,firstCursor:'0',requestTraceId:'fixture'}
     } else {
-      const data=path==='operations/status'?devices.map(d=>({deviceId:d.deviceId,state:d.slaveAddr===2?'OFFLINE':'VALID'})):
+      const status=devices.map(d=>({deviceId:d.deviceId,state:d.slaveAddr===2?'OFFLINE':'VALID'}))
+      const data=path==='alarms/snapshot'?{status,active,unconfirmed:active.length}:path==='operations/status'?status:
         path==='alarms/stats'?[{deviceId:'C-1',active:3,unconfirmed:3}]:{items:active,hasMore:false}
       json={simulation:true,data}
     }
