@@ -26,9 +26,12 @@ node_modules/
 /frontend/.electron/
 /frontend/.electron-gyp/
 
-# 本地试验目录不提交。项目测试源码和模拟站启动脚本随仓库分发。
+# 本地测试与制包目录不提交
 /test/
 /tests/
+/packaging/
+/backend/tests/
+/frontend/tests/
 
 # Python 虚拟环境和运行缓存
 .venv/
