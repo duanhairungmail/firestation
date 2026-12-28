@@ -382,7 +382,7 @@ def configure_load(folder,mode,count,query,extra):
     if mode=='sc':
         devices.append(dict(id='C-A',module='current',slave=2,model='SIM-C6',profile='CURRENT-RAW-R1',loops=list(range(1,7))))
     for n in range(2,count+1):
-        query(f"INSERT INTO device VALUES ('S-{n}','L1',{n+1},'smoke','模拟极早期{n}','SMOKE-V15-R1')")
+        query(f"INSERT INTO device VALUES ('S-{n}','L1',{n+1},'smoke','模拟极早期{n}','SMOKE-V15-R1','GW1')")
         devices.append(dict(devices[0],id=f'S-{n}',slave=n+1))
     bus=dict(id='L1',gateway='sim-'+gateway,port=1,up=f'firetopic/sim-{gateway}/up',
              down=f'firetopic/sim-{gateway}/down',devices=devices)

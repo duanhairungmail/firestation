@@ -13,6 +13,7 @@ CASES = {
     'web-desktop': ['tests/integration.py'],
     'connected': ['tests/connected.py'],
     'network': ['tests/network.py'],
+    'device-ids': ['tests/device_ids.py'],
     'operations': ['simulator/operations.py'],
     'partner': ['tests/partner.py'],
     'peripherals': ['tests/power.py', '--ui'],

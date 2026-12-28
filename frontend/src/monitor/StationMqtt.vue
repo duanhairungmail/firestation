@@ -142,11 +142,11 @@ async function save(enabled:boolean) {
       <div class="topics" v-if="network?.gateways.length">
         <strong>ZLAN 网关</strong><strong>订阅主题（下行）</strong><strong>发布主题（上行）</strong>
         <template v-for="g in network.gateways" :key="g.id">
-          <div>{{g.name}} <small :class="{FRESH:service.subscribers[g.down]}">{{!network.buses.some(b=>b.gatewayId===g.id)?'未绑定线路':service.subscribers[g.down]?'已订阅 · '+service.subscribers[g.down]:service.enabled?'待订阅':'已绑定'}}</small></div>
+          <div>{{g.name}} <small :class="{FRESH:service.subscribers[g.down]}">{{!g.busId?'待配置串口':service.subscribers[g.down]?'已订阅 · '+service.subscribers[g.down]:service.enabled?'待订阅':'已绑定'}}</small></div>
           <code>{{g.down}}</code><code>{{g.up}}</code>
         </template>
       </div>
-      <p v-else-if="network">请在「网关管理」新增网关，再到「通信线路」绑定串口。此处会显示对应主题。</p>
+      <p v-else-if="network">请在「网关管理」新增网关并配置串口。此处会显示对应主题。</p>
     </template>
   </section>
 </template>

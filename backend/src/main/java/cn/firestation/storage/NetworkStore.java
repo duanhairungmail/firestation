@@ -18,17 +18,17 @@ import static org.springframework.http.HttpStatus.*;
 /** 单站配置事务。物理表保存现有绑定，附加资料按对象取最后一次提交的版本。 */
 @Component
 public final class NetworkStore {
-    public record Gateway(String id, String code, String name, String key, String up, String down) {}
-    public record Line(String id, String code, String name, String gatewayId, int port, int timeoutMs, int guardMs) {}
+    public record Gateway(String id, String code, String name, String key, String up, String down,
+                          String busId, int port, int timeoutMs, int guardMs) {}
     public record Circuit(int loopNo, String alias, String location, boolean enabled, String startPoint,
                           String endPoint, String model, String specification) {}
     private static final List<Integer> SIX = List.of(1,2,3,4,5,6);
-    public record Equipment(String id, String code, String name, String busId, int slave, String module, String profile,
+    public record Equipment(String id, String code, String name, String gatewayId, String busId, int slave, String module, String profile,
                             boolean enabled, boolean history, boolean activeAlarm, String location,
                             String manufacturer, String model, String owner, String phone, String siteAddress,
                             String remarks, int sort, List<Circuit> loops, long createdRevision) {}
     public record Inventory(String stationId, long revision, int timeoutMs, int guardMs, int expiryMs,
-                            List<Gateway> gateways, List<Line> buses, List<Equipment> devices) {}
+                            List<Gateway> gateways, List<Equipment> devices) {}
     public record Plan(Inventory inventory, StationCatalog catalog, SampleStore writer) {}
 
     private final StationConfig installation;
@@ -40,7 +40,18 @@ public final class NetworkStore {
     }
 
     interface Row<T> { T read(ResultSet r) throws SQLException; }
-    private static PreparedStatement bind(Connection c, String sql, Object... args) throws SQLException {
+    static void saveProfile(Connection c, long revision, Circuit l) throws SQLException {
+        write(c,"""
+                INSERT INTO loop_profile(revision,loop_no,alias_name,location,enabled,start_point,end_point,cable_model,specification)
+                VALUES(?,?,?,?,?,?,?,?,?)
+                """,revision,l.loopNo(),l.alias(),l.location(),l.enabled()?1:0,l.startPoint(),l.endPoint(),l.model(),l.specification());
+    }
+
+    static String newId() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    static PreparedStatement bind(Connection c, String sql, Object... args) throws SQLException {
         var p = c.prepareStatement(sql);
         for (int i = 0; i < args.length; i++) p.setObject(i + 1, args[i]);
         return p;
@@ -67,7 +78,7 @@ public final class NetworkStore {
         }
     }
 
-    private static long version(Connection c) throws SQLException {
+    static long version(Connection c) throws SQLException {
         return rows(c, "SELECT COALESCE(MAX(revision),0) FROM network_change", r -> r.getLong(1)).getFirst();
     }
 
@@ -88,19 +99,31 @@ public final class NetworkStore {
     }
 
     private static Inventory read(Connection c, StationConfig config) throws SQLException {
-        // 子查询仅按主键查最后一次修订，不把曾删除的同名对象或其他站资料带入本次视图。
-        String details = """
+        var gateways = readGateways(c, config);
+        return new Inventory(config.id(), version(c), config.timeoutMs(), config.guardMs(), config.expiryMs(),
+                gateways, devices(c, config.id()));
+    }
+
+    // 子查询仅按主键查最后一次修订，不把曾删除的同名对象或其他站资料带入本次视图。
+    private static String details(String kind, String key) {
+        return """
                 LEFT JOIN network_change n ON n.revision=(SELECT MAX(h.revision) FROM network_change h
                     WHERE h.kind='%s' AND h.object_id=%s AND h.station_id=?)
-                """;
-        var gateways = rows(c, "SELECT g.*,n.business_code,n.display_name FROM gateway g "
-                + details.formatted("gateways", "g.gateway_id") + " WHERE g.station_id=? ORDER BY g.gateway_id",
-                r -> new Gateway(r.getString("gateway_id"), Objects.toString(r.getString("business_code"), r.getString("gateway_id")), Objects.toString(r.getString("display_name"), r.getString("gateway_id")),
-                        r.getString("gate_key"), r.getString("up_topic"), r.getString("down_topic")), config.id(), config.id());
-        var buses = rows(c, "SELECT b.*,n.business_code,n.display_name FROM bus b "
-                + details.formatted("buses", "b.bus_id") + " ORDER BY b.bus_id",
-                r -> new Line(r.getString("bus_id"), Objects.toString(r.getString("business_code"), r.getString("bus_id")), Objects.toString(r.getString("display_name"), r.getString("bus_id")),
-                        r.getString("gateway_id"), r.getInt("port_no"), r.getInt("timeout_ms"), r.getInt("guard_ms")), config.id());
+                """.formatted(kind, key);
+    }
+
+    private static List<Gateway> readGateways(Connection c, StationConfig config) throws SQLException {
+        // 老站可能已登记网关但未绑定串口。保留原主题，待管理员在网关表单确认串口。
+        return rows(c, "SELECT g.*,b.bus_id,b.port_no,b.timeout_ms,b.guard_ms,n.business_code,n.display_name "
+                + "FROM gateway g LEFT JOIN bus b ON b.gateway_id=g.gateway_id "
+                + details("gateways", "g.gateway_id") + " WHERE g.station_id=? ORDER BY g.gateway_id",
+                r -> new Gateway(r.getString("gateway_id"), Objects.toString(r.getString("business_code"), r.getString("gateway_id")),
+                        Objects.toString(r.getString("display_name"), r.getString("gateway_id")), r.getString("gate_key"),
+                        r.getString("up_topic"), r.getString("down_topic"), r.getString("bus_id"),
+                        r.getInt("port_no"), r.getInt("timeout_ms"), r.getInt("guard_ms")), config.id(), config.id());
+    }
+
+    static List<Equipment> devices(Connection c, String stationId) throws SQLException {
         boolean alarms = table(c, "sim_alarm");
         if (alarms != table(c, "sim_control")) throw new SQLException("模拟告警及控制流水表不完整");
         String history = alarms ? """
@@ -120,20 +143,19 @@ public final class NetworkStore {
                 + "AND h.object_id=d.device_id AND h.station_id=n.station_id AND h.action_name='POST') AS created_revision, "
                 + "(EXISTS(SELECT 1 FROM sample_batch s WHERE s.device_id=d.device_id) "
                 + history + ") AS recorded," + active + " AS active_alarm FROM device d "
-                + details.formatted("devices","d.device_id") + " ORDER BY d.device_id",
-                r -> new Equipment(r.getString("device_id"), Objects.toString(r.getString("business_code"), r.getString("device_id")), r.getString("name"), r.getString("bus_id"), r.getInt("slave_addr"),
+                + details("devices","d.device_id") + " ORDER BY d.device_id",
+                r -> new Equipment(r.getString("device_id"), Objects.toString(r.getString("business_code"), r.getString("device_id")), r.getString("name"), r.getString("gateway_id"), r.getString("bus_id"), r.getInt("slave_addr"),
                         r.getString("module"), r.getString("profile_version"), r.getObject("enabled")==null || r.getBoolean("enabled"),
                         r.getBoolean("recorded"), r.getBoolean("active_alarm"), text(r,"location"), text(r,"manufacturer"),
                         text(r,"model"), text(r,"owner_name"), text(r,"phone"), text(r,"site_address"),
                         text(r,"remarks"), r.getInt("sort_no"), loops.getOrDefault(r.getString("device_id"),List.of()),
-                        r.getLong("created_revision")), config.id());
+                        r.getLong("created_revision")), stationId);
         for (var device : devices) {
             var expected = "current".equals(device.module()) ? SIX : List.<Integer>of();
             if (!device.loops().stream().map(Circuit::loopNo).toList().equals(expected))
                 throw new SQLException("设备回路台账不完整");
         }
-        return new Inventory(config.id(), version(c), config.timeoutMs(), config.guardMs(), config.expiryMs(),
-                gateways, buses, devices);
+        return devices;
     }
 
     // 必须用设备编号和本机回路号关联。安装时尚无修订记录，仍读取原有的启用标记和位置。
@@ -170,11 +192,11 @@ public final class NetworkStore {
         var buses = new ArrayList<Bus>();
         var disabled = new HashSet<String>();
         var timings = new HashMap<String, StationCatalog.Timing>();
-        for (var line : data.buses()) {
-            var gateway = data.gateways().stream().filter(g -> g.id().equals(line.gatewayId())).findFirst().orElseThrow();
+        for (var gateway : data.gateways()) {
+            if (gateway.busId() == null) continue;
             var devices = new ArrayList<Device>();
             for (var d : data.devices()) {
-                if (!line.id().equals(d.busId())) continue;
+                if (!gateway.id().equals(d.gatewayId())) continue;
                 if ("current".equals(d.module())) {
                     // 正式站保留铭牌型号供启动时核对。六路始终共用一个从站和 C72/C00 两个读块。
                     devices.add(new Device(d.id(),d.module(),d.slave(),d.profile(),
@@ -185,8 +207,9 @@ public final class NetworkStore {
                 }
                 if (!d.enabled()) disabled.add(d.id());
             }
-            timings.put(line.id(), new StationCatalog.Timing(line.timeoutMs(), line.guardMs()));
-            buses.add(new Bus(line.id(), gateway.key(), line.port(), gateway.up(), gateway.down(), devices));
+            devices.sort(Comparator.comparingInt(Device::slave));
+            timings.put(gateway.busId(), new StationCatalog.Timing(gateway.timeoutMs(), gateway.guardMs()));
+            buses.add(new Bus(gateway.busId(), gateway.key(), gateway.port(), gateway.up(), gateway.down(), devices));
         }
         var s = installation;
         var config = new StationConfig(s.id(), s.mode(), s.simulation(), s.database(), s.schema(), s.dbPort(),
@@ -211,7 +234,7 @@ public final class NetworkStore {
     }
 
     private static ResponseStatusException unavailable() {
-        return new ResponseStatusException(SERVICE_UNAVAILABLE, "通信档案不可用，请检查 06-network.sql、07-loop-profile.sql、旧库编号升级 13-network-code.sql 和数据库权限后重新读取");
+        return new ResponseStatusException(SERVICE_UNAVAILABLE, "通信档案不可用，请检查 06-network.sql、07-loop-profile.sql、旧库升级 13-network-code.sql 和 14-device-gateway.sql 和数据库权限后重新读取");
     }
     private static ResponseStatusException invalid(String reason) {
         return new ResponseStatusException(BAD_REQUEST, reason);
@@ -231,16 +254,16 @@ public final class NetworkStore {
                         !(revision instanceof Integer || revision instanceof Long)) throw invalid("缺少有效的配置版本");
                 if (revision.longValue() < 0) throw invalid("配置版本无效");
                 if (revision.longValue() != data.revision()) throw conflict("配置已更新至版本 " + data.revision() + "，请核对草稿");
-                // 新建时优先用首次编号作为稳定 ID。曾用过的 ID 不再分配给新档案。
-                if (method.equals("POST") && body.containsKey("code")) {
-                    if (body.containsKey("id") || !(body.get("code") instanceof String code)) throw invalid("请只提交业务编号");
-                    id = code.strip();
-                    if (!StationCatalog.validId(id)) throw invalid("编号格式无效");
-                    if (!rows(c, "SELECT revision FROM network_change WHERE kind=? AND object_id=? LIMIT 1",
-                            r -> r.getLong(1), kind, id).isEmpty())
-                        id = UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
+                var fields = new HashMap<>(body);
+                if (method.equals("POST")) {
+                    // 老客户端的 id 仅作为编号输入，任何客户端都不能指定主键。
+                    if (kind.equals("devices") && fields.containsKey("id") && !fields.containsKey("code"))
+                        fields.put("code", fields.remove("id"));
+                    if (!fields.containsKey("code") || fields.containsKey("id"))
+                        throw invalid("请只填写业务编号，ID 由系统生成");
+                    id = newId();
                 }
-                var change = new NetworkEdit(kind, method, id, new HashMap<>(body), installation.simulation());
+                var change = new NetworkEdit(kind, method, id, fields, installation.simulation());
                 change.apply(c, data, trace);
                 var next = read(c, installation);
                 var catalog = compile(installation, next);
@@ -342,17 +365,14 @@ public final class NetworkStore {
                     write(c,"UPDATE device_loop SET location=?,enabled=? WHERE device_id=? AND loop_no=?",
                             l.location(),l.enabled()?1:0,id,l.loopNo());
                 }
-                write(c,"""
-                        INSERT INTO loop_profile(revision,loop_no,alias_name,location,enabled,start_point,end_point,cable_model,specification)
-                        VALUES(?,?,?,?,?,?,?,?,?)
-                        """,revision,l.loopNo(),l.alias(),l.location(),l.enabled()?1:0,l.startPoint(),l.endPoint(),l.model(),l.specification());
+                saveProfile(c, revision, l);
             }
         }
 
         private void apply(Connection c, Inventory data, String trace) throws SQLException {
-            if (!StationCatalog.validId(id)) throw invalid("编号限 1～32 位大写字母、数字、下划线或短横线，首位须为字母或数字");
+            if (!StationCatalog.validId(id) && !StationCatalog.generatedUuid(id))
+                throw invalid("档案 ID 无效");
             var keys = new HashSet<>(Set.of("stationId", "revision"));
-            if (adding()) keys.add("id");
             if (kind.equals("loops")) keys.add("loops");
             else if (kind.equals("position")) {
                 keys.add("location");
@@ -361,9 +381,8 @@ public final class NetworkStore {
                 keys.add("name");
                 keys.add("code");
                 keys.addAll(switch (kind) {
-                    case "gateways" -> Set.of("key");
-                    case "buses" -> Set.of("gatewayId", "port", "timeoutMs", "guardMs");
-                    case "devices" -> Set.of("module","loops","busId", "slave", "enabled", "location", "manufacturer", "model",
+                    case "gateways" -> Set.of("port", "timeoutMs", "guardMs");
+                    case "devices" -> Set.of("module","loops","gatewayId", "slave", "enabled", "location", "manufacturer", "model",
                             "owner", "phone", "siteAddress", "remarks", "sort");
                     default -> throw invalid("对象类型无效");
                 });
@@ -373,7 +392,6 @@ public final class NetworkStore {
             var codes = new HashMap<String,String>();
             switch (objectKind) {
                 case "gateways" -> data.gateways().forEach(g -> codes.put(g.id(), g.code()));
-                case "buses" -> data.buses().forEach(b -> codes.put(b.id(), b.code()));
                 case "devices" -> data.devices().forEach(d -> codes.put(d.id(), d.code()));
                 default -> throw invalid("对象类型无效");
             }
@@ -391,48 +409,37 @@ public final class NetworkStore {
                 case "gateways" -> {
                     var old = data.gateways().stream().filter(g -> g.id().equals(id)).findFirst().orElse(null);
                     checkExisting(old != null);
-                    String key = deleting() ? old.key() : field("key", 32, true);
-                    if (!StationCatalog.validGateway(key, simulation)) throw invalid(simulation
-                            ? "网关标识须以 sim- 开头，后接 1～24 位小写字母、数字或短横线"
-                            : "正式网关标识限 1～32 位字母数字、下划线或短横线，以字母数字开头，禁止模拟标识");
-                    for (var g : data.gateways()) if (!g.id().equals(id) && g.key().equals(key))
-                        throw conflict("网关标识和主题已被 " + g.code() + " 使用");
-                    if (deleting() || old != null && !old.key().equals(key)) {
-                        var refs = data.buses().stream().filter(b -> b.gatewayId().equals(id)).map(Line::id).toList();
-                        if (deleting() && !refs.isEmpty()) throw conflict("请先移除引用线路 " + String.join("、",refs));
-                        protectRoute(data, refs);
-                    }
-                    String prefix = "firetopic/" + key + "/";
-                    if (deleting()) write(c, "DELETE FROM gateway WHERE gateway_id=?", id);
-                    else if (adding()) write(c, "INSERT INTO gateway(gateway_id,station_id,gate_key,up_topic,down_topic) VALUES(?,?,?,?,?)",
-                            id, data.stationId(), key, prefix+"up", prefix+"down");
-                    else write(c,"UPDATE gateway SET gate_key=?,up_topic=?,down_topic=? WHERE gateway_id=?", key, prefix+"up", prefix+"down", id);
-                    binding = key;
-                }
-                case "buses" -> {
-                    var old = data.buses().stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);
-                    checkExisting(old != null);
+                    String bus = old == null ? null : old.busId();
                     if (deleting()) {
-                        var refs = data.devices().stream().filter(d -> d.busId().equals(id)).map(Equipment::id).toList();
-                        if (!refs.isEmpty()) throw conflict("请先处理引用设备 " + String.join("、", refs));
-                        if (!rows(c, "SELECT bus_id FROM acquisition_event WHERE bus_id=? LIMIT 1", r -> r.getString(1), id).isEmpty())
-                            throw conflict("该线路有采集事件，需保留原线路记录");
-                        write(c, "DELETE FROM bus WHERE bus_id=?", id);
-                        binding = old.gatewayId() + "/" + old.port();
+                        var refs = data.devices().stream().filter(d -> id.equals(d.gatewayId())).map(Equipment::code).toList();
+                        if (!refs.isEmpty()) throw conflict("请先处理网关下的设备 " + String.join("、", refs));
+                        if (bus != null) {
+                            if (!rows(c, "SELECT bus_id FROM acquisition_event WHERE bus_id=? LIMIT 1", r -> r.getString(1), bus).isEmpty())
+                                throw conflict("该网关已有采集事件，需保留原记录");
+                            write(c,"DELETE FROM bus WHERE bus_id=?",bus);
+                        }
+                        write(c,"DELETE FROM gateway WHERE gateway_id=?",id);
+                        binding = old.key();
                     } else {
-                        String gateway = field("gatewayId",32,true);
                         int port = number("port",1,65535);
                         int timeout = number("timeoutMs",1,data.expiryMs()-1);
                         int guard = number("guardMs",1,60000);
-                        if (data.gateways().stream().noneMatch(g -> g.id().equals(gateway))) throw invalid("请选择本站网关");
-                        for (var b : data.buses()) if (!b.id().equals(id) && b.gatewayId().equals(gateway))
-                            throw conflict("与线路 " + b.code() + (b.port()==port ? " 的物理口重复" : " 的上行主题相同，无法区分串口"));
-                        if (old != null && (!old.gatewayId().equals(gateway) || old.port()!=port)) protectRoute(data,List.of(id));
-                        if (adding()) write(c,"INSERT INTO bus(bus_id,gateway_id,port_no,timeout_ms,guard_ms) VALUES(?,?,?,?,?)",
-                                id,gateway,port,timeout,guard);
-                        else write(c,"UPDATE bus SET gateway_id=?,port_no=?,timeout_ms=?,guard_ms=? WHERE bus_id=?",
-                                gateway,port,timeout,guard,id);
-                        binding = gateway + "/" + port + " T=" + timeout + " G=" + guard;
+                        if (adding()) {
+                            String prefix = "firetopic/" + id + "/";
+                            write(c,"INSERT INTO gateway(gateway_id,station_id,gate_key,up_topic,down_topic) VALUES(?,?,?,?,?)",
+                                    id,data.stationId(),id,prefix+"up",prefix+"down");
+                        }
+                        // bus 仅作为采集调度与历史外键，跟随网关在同一事务内维护。
+                        if (bus == null) {
+                            bus = UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
+                            write(c,"INSERT INTO bus(bus_id,gateway_id,port_no,timeout_ms,guard_ms) VALUES(?,?,?,?,?)",
+                                    bus,id,port,timeout,guard);
+                        } else {
+                            if (old.port()!=port && data.devices().stream().anyMatch(d -> id.equals(d.gatewayId()) && d.history()))
+                                throw conflict("网关下设备已有历史，不能更换串口");
+                            write(c,"UPDATE bus SET port_no=?,timeout_ms=?,guard_ms=? WHERE bus_id=?",port,timeout,guard,bus);
+                        }
+                        binding = (adding()?id:old.key()) + "/" + port + " T=" + timeout + " G=" + guard;
                     }
                 }
                 case "devices", "loops", "position" -> {
@@ -448,7 +455,7 @@ public final class NetworkStore {
                     if (kind.equals("loops") || kind.equals("position")) {
                         name = old.name();
                         enabled = old.enabled();
-                        binding = old.busId()+"/"+old.slave();
+                        binding = old.gatewayId()+"/"+old.slave();
                         if (kind.equals("loops")) {
                             action = "LOOPS";
                             preserve(old);
@@ -473,27 +480,30 @@ public final class NetworkStore {
                                 write(c,"DELETE FROM device_loop WHERE device_id=? AND loop_no=?",id,loop.loopNo());
                             write(c,"DELETE FROM device WHERE device_id=? AND module=?",id,module);
                         }
-                        binding = old.busId()+"/"+old.slave();
+                        binding = old.gatewayId()+"/"+old.slave();
                     } else {
-                        String bus = field("busId",32,true);
+                        String gatewayId = field("gatewayId",32,true);
+                        var gateway = data.gateways().stream().filter(g -> g.id().equals(gatewayId)).findFirst()
+                                .orElseThrow(() -> invalid("请选择本站网关"));
+                        String bus = gateway.busId();
+                        if (bus == null) throw invalid("请先在网关管理中配置串口");
                         int slave = number("slave",1,247);
                         if (!(body.getOrDefault("enabled", simulation) instanceof Boolean flag)) throw invalid("启用状态无效");
                         enabled = flag;
-                        if (data.buses().stream().noneMatch(b -> b.id().equals(bus))) throw invalid("请选择本站线路");
-                        for (var d : data.devices()) if (!d.id().equals(id) && d.busId().equals(bus) && d.slave()==slave)
-                            throw conflict("线路 " + bus + " 的从站 " + slave + " 已由 " + d.code() + " 占用");
-                        if (old != null && old.history() && (!old.busId().equals(bus) || old.slave()!=slave))
-                            throw conflict("已有历史，不能原地更换线路或从站，请停用原设备后另建档案");
+                        for (var d : data.devices()) if (!d.id().equals(id) && d.gatewayId().equals(gatewayId) && d.slave()==slave)
+                            throw conflict("网关 " + gateway.code() + " 的从站 " + slave + " 已由 " + d.code() + " 占用");
+                        if (old != null && old.history() && (!old.gatewayId().equals(gatewayId) || old.slave()!=slave))
+                            throw conflict("已有历史，不能原地更换网关或从站，请停用原设备后另建档案");
                         if (old != null && old.activeAlarm() && !enabled) throw conflict("活动告警未恢复，不能停用");
-                        if (adding()) write(c,"INSERT INTO device(device_id,bus_id,slave_addr,module,name,profile_version) VALUES(?,?,?,?,?,?)",
-                                id,bus,slave,module,name,current ? CurrentReadPlan.VERSION : SmokeReadPlan.VERSION);
-                        else write(c,"UPDATE device SET bus_id=?,slave_addr=?,name=? WHERE device_id=? AND module=?",bus,slave,name,id,module);
+                        if (adding()) write(c,"INSERT INTO device(device_id,bus_id,gateway_id,slave_addr,module,name,profile_version) VALUES(?,?,?,?,?,?,?)",
+                                id,bus,gatewayId,slave,module,name,current ? CurrentReadPlan.VERSION : SmokeReadPlan.VERSION);
+                        else write(c,"UPDATE device SET bus_id=?,gateway_id=?,slave_addr=?,name=? WHERE device_id=? AND module=?",bus,gatewayId,slave,name,id,module);
                         if (current) {
                             if (body.containsKey("loops")) circuits = parseLoops();
                             else if (adding()) circuits = SIX.stream().map(no -> new Circuit(no,"","",true,"","","","")).toList();
                             else circuits = old.loops();
                         }
-                        binding = bus + "/" + slave;
+                        binding = gatewayId + "/" + slave;
                     }
                 }
                 default -> throw invalid("对象类型无效");
@@ -516,9 +526,5 @@ public final class NetworkStore {
             if (!adding() && !exists) throw new ResponseStatusException(NOT_FOUND,"本站未找到 " + id);
         }
 
-        private static void protectRoute(Inventory data, List<String> buses) {
-            for (var d : data.devices()) if (buses.contains(d.busId()) && d.history())
-                throw conflict("设备 " + d.code() + " 已固定物理归属，不能改绑线路或网关标识");
-        }
     }
 }

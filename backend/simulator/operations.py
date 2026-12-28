@@ -14,7 +14,7 @@ from unittest.mock import patch
 from broker import broker
 from devices import DeviceRunner
 from gateway import Gateway, TraceRecorder
-from lab import print_roles, ADMIN, ROOT, TARGET, app, mysql, wait_for
+from lab import migrate_device_ids, print_roles, ADMIN, ROOT, TARGET, app, mysql, wait_for
 from launcher import open_clients, operations_port, operations_slot
 
 
@@ -217,7 +217,7 @@ def check(db, port, runner):
         api.call("alarms/history?limit=1&limit=2", status=400)
         control("S-A", "CLEAR", status=400)
         control("C-A", "MUTE", status=400)
-        device = dict(stationId="W-SC", revision=0, name="极早期一号", busId="L1", slave=1, location="东区")
+        device = dict(stationId="W-SC", revision=0, name="极早期一号", gatewayId="GW1", slave=1, location="东区")
         api.call("devices/S-A", "PUT", device)
         def position(revision,location,**extra):
             api.call("devices/C-A/position","PATCH",dict(stationId="W-SC",revision=revision,location=location,**extra))
@@ -353,6 +353,7 @@ def main(publish=None):
             port, "LIVE", trace, runner=runner, allow_missing="--serve" in sys.argv) as gw:
         sql("USE firestation_sim_sc;\n" + (ROOT / 'db/03-line2.sql').read_text(encoding='utf-8'))
         if "--serve" in sys.argv:
+            print(migrate_device_ids(db, apply=True), flush=True)
             from panel import Panel, tk
             with station(db, port) as api:
                 print(f"临时模拟站 http://127.0.0.1:{api.port}/  admin 临时口令 {ADMIN}", flush=True)

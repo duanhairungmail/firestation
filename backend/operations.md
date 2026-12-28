@@ -6,7 +6,7 @@
 
 面板进程持有本机文件锁，`target/operations.port` 只记录联调端口。正式入口不使用此文件，联调脚本也不会使用正式站端口。关闭面板将释放临时数据库。
 
-联调脚本传入 `--simulation.operations-enabled=true`。前端只在站点接口的 simulation 和 operationsEnabled 均为 true 时显示联调操作。联调站支持[站点档案](README.md#站点档案)与[通信档案](README.md#通信档案)编辑。面板只模拟预设的 S-A、S-B、C-A，新增档案不会自动生成面板硬件，未接入的从站会超时。活动告警阻止设备停用，已发生的告警保留当时记录的安装位置。
+联调脚本传入 `--simulation.operations-enabled=true`。前端只在站点接口的 simulation 和 operationsEnabled 均为 true 时显示联调操作。联调站支持[站点档案](README.md#站点档案)与[通信档案](README.md#通信档案)编辑。S-A、S-B、C-A 是面板标签和初始业务编号。每次新建临时站都会生成新的设备 UUID，调用接口前请从 `GET /api/v1/network` 读取设备的 `id` 和当前 `revision`。面板只模拟这三台设备，新增档案不会自动生成面板硬件，未接入的从站会超时。活动告警阻止设备停用，已发生的告警保留当时记录的安装位置。
 
 ## 共享外设
 
@@ -40,7 +40,7 @@
 
 按 [后端构建](README.md) 生成 JAR，并准备 [模拟器依赖](simulator/README.md) 中的 EMQX 压缩包、paho、MySQL、Python 和 tkinter。联调入口使用 backend/target 下的本机缓存，不修改常驻服务。测试时使用 `.\告警控制联调.cmd --test`，不打开面板。
 
-若使用自建模拟库，先选定对应库，在原有建表和种子脚本之后执行一次 [04-simulation.sql](db/04-simulation.sql)。两线站另需 [03-line2.sql](db/03-line2.sql)。运行账号的逐表授权见 [lab.py](simulator/lab.py) 的 _runtime_grants。一个站库只运行一个后端实例。启动不会自动升级已有库。MySQL 已联调，[openGauss 三模式验证](docs/kylin.md)已覆盖新库建表及只读采集，完整告警控制仍待联调。
+若使用自建模拟库，先选定对应库，在原有建表和种子脚本之后执行一次 [04-simulation.sql](db/04-simulation.sql)。两线站另需 [03-line2.sql](db/03-line2.sql)。安装档案和回路表后完成[设备 ID 迁移](README.md#设备-id-迁移)。运行账号的逐表授权见 [lab.py](simulator/lab.py) 的 _runtime_grants。一个站库只运行一个后端实例。启动不会自动升级已有库。MySQL 已联调，[openGauss 三模式验证](docs/kylin.md)已覆盖新库建表及只读采集，完整告警控制仍待联调。
 
 ## 自动化回归
 
@@ -79,11 +79,13 @@ GRANT SELECT, INSERT ON firestation_sim_sc.alarm_snapshot TO 'station_sc'@'local
 
 ```json
 {
-  "revision": 0, "networkRevision": 0, "module": "smoke", "deviceId": "S-A",
+  "revision": 0, "networkRevision": 3, "module": "smoke", "deviceId": "4ce7718c62f6430dbff47e75a959d736",
   "type": "SMOKE_LEVEL", "loopNo": 0, "threshold": 4, "enabled": true,
   "sound": true, "templateId": null, "templateRevision": 0
 }
 ```
+
+示例中的 deviceId、networkRevision 和规则版本需按当前站点返回值替换。
 
 networkRevision 使用当前设备档案版本。绑定模板时同时传入模板编号和版本。模板为 1～200 字单行纯文本，可替换 `{设备}`、`{范围}`、`{信号}`（原始信号代码）和报警级别专用的 `{级别}`，共最多 4 次。
 
@@ -153,12 +155,16 @@ $credential = Get-Credential -UserName admin -Message '输入临时站口令'
 $login = @{account='admin';password=$credential.GetNetworkCredential().Password} | ConvertTo-Json
 Invoke-RestMethod "$base/session" -Method Post -ContentType application/json -Body $login -SessionVariable station
 (Invoke-RestMethod "$base/operations/status" -WebSession $station).data
+$network = Invoke-RestMethod "$base/network" -WebSession $station
+$smoke = @($network.devices | Where-Object { $_.code -eq 'S-A' -and $_.module -eq 'smoke' -and $_.gatewayId -eq 'GW1' -and $_.slave -eq 1 })
+if ($network.stationId -ne 'W-SC' -or $smoke.Count -ne 1) { throw '请核对模拟站及 S-A 接线' }
+$deviceId = $smoke[0].id
 $body = @{requestId=[guid]::NewGuid().ToString();action='TEST_FAULT'} | ConvertTo-Json
-(Invoke-RestMethod "$base/devices/S-A/controls" -Method Post -ContentType application/json -Body $body -WebSession $station).data
+(Invoke-RestMethod "$base/devices/$deviceId/controls" -Method Post -ContentType application/json -Body $body -WebSession $station).data
 Start-Sleep -Seconds 2
 (Invoke-RestMethod "$base/alarms/active" -WebSession $station).data.items
 $body = @{requestId=[guid]::NewGuid().ToString();action='TEST_STOP'} | ConvertTo-Json
-(Invoke-RestMethod "$base/devices/S-A/controls" -Method Post -ContentType application/json -Body $body -WebSession $station).data
+(Invoke-RestMethod "$base/devices/$deviceId/controls" -Method Post -ContentType application/json -Body $body -WebSession $station).data
 ```
 
 ## 平面图与区域

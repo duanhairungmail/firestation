@@ -5,7 +5,7 @@ import socket
 import subprocess
 import tempfile
 from pathlib import Path
-from production import (HOST, ADMIN, DOWN, UP, PASSWORD, TARGET, READ, ROOT, REPLIES,
+from production import (HOST, ADMIN, PASSWORD, TARGET, READ, ROOT, REPLIES,
                         installation, mysql, packet, port, station, wait_for)
 
 PATH = 'station/mqtt'
@@ -29,7 +29,7 @@ def gateway(mqtt, password, expected=0, name=b'zlan-1'):
     return conn
 
 
-def subscribe(conn, topic=DOWN, code=0):
+def subscribe(conn, topic, code=0):
     send(conn, 0x82, b'\x00\x01' + field(topic) + b'\x00')
     assert packet(conn) == (0x90, bytes([0, 1, code]))
 
@@ -59,10 +59,11 @@ def run():
             def add(path, **fields):
                 api.call(path, 'POST', version | fields)
                 version['revision'] += 1
-            add('gateways', id='G1', name='东侧', key='East_01')
-            add('buses', id='L1', name='串口一', gatewayId='G1', port=1, timeoutMs=1200, guardMs=200)
-            add('devices', id='SD1', name='极早期', busId='L1', slave=1, module='smoke', enabled=True, model='Fixture15')
-            add('devices', id='CD2', name='剩余电流', busId='L1', slave=2, module='current', enabled=True, model='Fixture6')
+            add('gateways', code='G1', name='东侧', port=1, timeoutMs=1200, guardMs=200)
+            gid=api.call('gateways')[0]['id']
+            UP, DOWN = f'firetopic/{gid}/up'.encode(), f'firetopic/{gid}/down'.encode()
+            add('devices', code='SD1', name='极早期', gatewayId=gid, slave=1, module='smoke', enabled=True, model='Fixture15')
+            add('devices', code='CD2', name='剩余电流', gatewayId=gid, slave=2, module='current', enabled=True, model='Fixture6')
             if os.getenv('ZLAN_UI'):
                 subprocess.run(['node', 'tests/production-ui.mjs'], cwd=ROOT, check=True, timeout=55,
                                input=json.dumps(dict(port=api.port, password=ADMIN, mqtt=mqtt)), text=True)
@@ -75,7 +76,7 @@ def run():
             with gateway(mqtt, 'wrong', 4), gateway(mqtt, '1') as conn:
                 subscribe(conn, UP, 128)
                 subscribe(conn, b'firetopic/+/down', 128)
-                subscribe(conn)
+                subscribe(conn, DOWN)
                 with gateway(mqtt, '1', name=b'zlan-2') as other:
                     subscribe(other, DOWN, 128)
                 assert api.call(PATH)['subscribers'] == {DOWN.decode(): 'zlan-1'}
@@ -85,7 +86,7 @@ def run():
                 saved = api.call(PATH, 'PUT', edit | dict(password=secret))
                 assert conn.recv(1) == b''
             with gateway(mqtt, '1', 4), gateway(mqtt, secret) as conn:
-                subscribe(conn)
+                subscribe(conn, DOWN)
             assert secret.encode() not in Path(folder, 'mqtt-LAB01.vault').read_bytes()
             assert secret not in json.dumps([saved, api.call(PATH), api.call('logs'), api.call('station/profile')],
                                             ensure_ascii=False)
@@ -96,7 +97,7 @@ def run():
             wait_for(lambda: api.call(PATH)['listening'])
             api.call(PATH, 'PUT', edit | dict(revision=saved['revision'], password='2'), 409)
             with gateway(mqtt, secret) as conn:
-                subscribe(conn)
+                subscribe(conn, DOWN)
                 from p01 import REQUESTS
                 for _ in range(8):
                     kind, data = packet(conn)

@@ -39,7 +39,7 @@ def simulate(listener, stop, observed=None):
                         conn.sendall(b'\xd0\x00')
                     elif kind == 0x82:
                         topic = body[4:-1]
-                        if (topic not in (b"firetopic/sim_meter/up", b"firetopic/sim_io/up") and not re.fullmatch(rb'firetopic/sim-[a-z0-9-]{1,24}/up', topic)
+                        if (topic not in (b"firetopic/sim_meter/up", b"firetopic/sim_io/up") and not re.fullmatch(rb'firetopic/(?:sim-[a-z0-9-]{1,24}|[0-9a-f]{32})/up', topic)
                                 or body[2:4] != len(topic).to_bytes(2) or body[-1:] != b'\x00'):
                             break
                         topics.add(topic)

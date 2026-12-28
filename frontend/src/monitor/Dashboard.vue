@@ -578,7 +578,7 @@ refresh()
               <div class="bar">
                 <h3>{{b.block==='C72'?loop+' 路测量 · ':b.block==='C00'?'整机状态 · ':''}}{{b.block}}</h3><b :class="b.freshness">{{labels[b.freshness]}}</b>
                 <span>{{b.reason}}　{{time(b.reading.receivedAt)}}</span>
-                <span>最近通信 {{b.lastResult || '—'}} · 线路 {{b.line.task}} / {{b.line.storage}}</span>
+                <span>最近通信 {{b.lastResult || '—'}} · 采集 {{b.line.task}} / {{b.line.storage}}</span>
                 <span class="spacer"></span>{{b.reading.ruleVersion}}
               </div>
               <p>批次 {{b.reading.sampleId || '—'}}　请求 {{b.reading.requestId || '—'}}</p>
@@ -601,7 +601,7 @@ refresh()
             :offline="info(detail).offline" @loop="selectCard(detail,$event)" @metric="trendMetric=$event" @history="historyForFocus"/>
             <section class="box info"><h2>终端信息</h2>
               <p>站点　{{station.name}}</p><p>模块　{{labels[module]}}</p>
-              <p>总线　{{lineCode(detail.busId)}}　/　从站 {{detail.slaveAddr}}</p>
+              <p>网关　{{lineCode(detail.busId)}}　/　从站 {{detail.slaveAddr}}</p>
               <p>整机位置　{{detail.location||'未定位'}}</p>
               <p v-if="!guest">安装地址　{{detail.siteAddress||'未配置'}}</p>
               <template v-if="circuit">
@@ -619,7 +619,7 @@ refresh()
       <div v-else-if="!shown.length" class="box empty">本页无匹配状态的设备　<button class="link" @click="status=''">清除筛选</button></div>
       <div v-else-if="list" class="box ledger">
         <div class="bar"><h2>设备台账</h2><button @click="manage('devices')">管理设备</button></div>
-        <table><thead><tr><th>设备名称</th><th>编号</th><th>整机位置</th><th>总线 / 从站</th><th>{{current?'总泄漏电流（原始字）':'热释离子数'}}</th><th>通信</th><th>采集时效</th><th>操作</th></tr></thead>
+        <table><thead><tr><th>设备名称</th><th>编号</th><th>整机位置</th><th>网关 / 从站</th><th>{{current?'总泄漏电流（原始字）':'热释离子数'}}</th><th>通信</th><th>采集时效</th><th>操作</th></tr></thead>
           <tbody><tr v-for="d in shown" :key="d.deviceId" :class="{picked:d===focus}" @click="selectCard(d)">
             <td>{{d.name}}<div v-if="enabled" :class="{hot:events(d.deviceId).length}">{{deviceSummary(d.deviceId)}}</div></td><td>{{deviceCode(d.deviceId)}}</td><td class="install-text" :title="d.location">{{d.location||'未定位'}}</td><td>{{lineCode(d.busId)}} / {{d.slaveAddr}}</td>
             <td v-if="!current">{{info(d).point?.value??'—'}} {{info(d).point?.unit}}</td>

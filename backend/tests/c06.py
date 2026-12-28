@@ -257,7 +257,7 @@ def compare(api,query,sample,waves):
 
 def two_devices(db,query,extra):
     # 同线不同从站、同回路同地址。复用上轮数据库，检查 C-A 历史不会被新装置继承。
-    query("INSERT INTO device VALUES ('C-B','L1',3,'current','B','CURRENT-RAW-R1');"
+    query("INSERT INTO device VALUES ('C-B','L1',3,'current','B','CURRENT-RAW-R1','GW1');"
           "INSERT INTO device_loop SELECT 'C-B',loop_no,NULL,1 FROM device_loop WHERE device_id='C-A'")
     config = folder/'dual.yml'
     config.write_text((ROOT/'src/main/resources/application-w-c.yml').read_text(encoding='utf-8').rstrip()+"""

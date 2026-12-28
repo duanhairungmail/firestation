@@ -29,7 +29,7 @@ try {
     if(path==='live/station'&&offline) return route.abort()
     if(['live/station','station','workspace'].includes(path)) return ok(station)
     if(path==='station/profile') return ok({stationId:'T',revision:1,fields:{name:'测试',code:'T',user:'',mqtt:'',server:'',address:''}})
-    if(path==='network') return networkFailed?route.abort():ok({stationId:'T',revision:1,devices:[],gateways:[],buses:[]})
+    if(path==='network') return networkFailed?route.abort():ok({stationId:'T',revision:1,devices:[],gateways:[]})
     if(path==='station/mqtt') {
       if(route.request().method()==='PUT') {
         if(route.request().postDataJSON().enabled) return route.fulfill({status:409,json:{message:'保存冲突'},headers})

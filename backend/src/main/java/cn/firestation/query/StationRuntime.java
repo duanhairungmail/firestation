@@ -65,7 +65,7 @@ public final class StationRuntime {
         this.polling = simulation ? polling : production.polling();
         revision = network.revision();
         live = build(catalog, writer, revision, 0);
-        if (revision > 0) live.query.updateCodes(network.inventory());
+        if (writer.hasNetwork()) live.query.updateCodes(network.inventory());
     }
 
     private Live build(StationCatalog catalog, SampleStore writer, long version, int guard) {
@@ -131,8 +131,8 @@ public final class StationRuntime {
         }
         try {
             var old = live;
-            // 未绑定线路的网关不在读计划里，采集时也禁止通过接口改动通信档案。
-            if (!old.catalog.config().simulation() && polling && Set.of("gateways","buses","devices").contains(kind))
+            // 采集期间禁止通过接口改动通信档案。
+            if (!old.catalog.config().simulation() && polling && Set.of("gateways","devices").contains(kind))
                 throw new ResponseStatusException(CONFLICT, "正式站采集中，请先切回建档模式再修改通信计划");
             var next = new java.util.concurrent.atomic.AtomicReference<Live>();
             var result = network.change(kind, method, id, body, trace, plan -> {

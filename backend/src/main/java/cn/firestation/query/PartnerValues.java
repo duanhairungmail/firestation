@@ -29,7 +29,7 @@ final class PartnerValues {
         row.put("deviceOwner",d.owner());
         row.put("deviceOwnerPhone",d.phone());
         row.put("locName",d.location());
-        var gateway = inventory.buses().stream().filter(b -> b.id().equals(d.busId())).findFirst().orElseThrow().gatewayId();
+        var gateway = d.gatewayId();
         row.put("gateName",inventory.gateways().stream().filter(g -> g.id().equals(gateway)).findFirst().orElseThrow().name());
         row.put("createDate",null);
         row.put("updateDate",null);

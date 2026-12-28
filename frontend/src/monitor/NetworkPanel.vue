@@ -2,7 +2,7 @@
 import {computed, onUnmounted, ref, watch} from 'vue'
 import {labels as deviceLabels, message, request, RequestError, time, type Station, type Module} from './api'
 import {downloadCsv} from './csv'
-import {binding, gatewayCode, busCode, details, inventory, kinds, lineFor, tasks, type Inventory, type Item, type Kind} from './network'
+import {binding, gatewayCode, details, inventory, kinds, tasks, type Inventory, type Item, type Kind} from './network'
 import NetworkEdit from './NetworkEdit.vue'
 import Records from './Records.vue'
 
@@ -11,7 +11,7 @@ const emit=defineEmits<{changed:[],detail:[string],ledger:[],navigate:[Kind],mai
 const kind=props.kind
 const locked=computed(()=>!props.station.simulation && props.station.pollingEnabled)
 const isMeter=props.module==='current'
-const title={gateways:'MQTT 网关',buses:'通信线路',devices:deviceLabels[props.module]+'设备'}[kind]
+const title={gateways:'MQTT 网关',devices:deviceLabels[props.module]+'设备'}[kind]
 const storage:Record<string,string>={NOT_PAUSED:'未暂停',PAUSED:'存储暂停',TRIAL:'试采中'}
 const data=ref<Inventory>()
 const selected=ref('')
@@ -20,7 +20,7 @@ const editor=ref<InstanceType<typeof NetworkEdit>>()
 const latest=ref<Inventory>()
 const restore=ref<object>()
 const search=ref('')
-const bus=ref('')
+const gatewayFilter=ref('')
 const state=ref('')
 const page=ref(1)
 const size=ref(6)
@@ -57,10 +57,10 @@ const items=computed<Item[]>(()=>{
 })
 const current=computed(()=>items.value.find(row=>row.id===selected.value))
 const filtered=computed(()=>items.value.filter(row=>{
-  if ('busId' in row && ((bus.value && row.busId!==bus.value) || (state.value && String(row.enabled)!==state.value))) return false
-  const extra='busId' in row?[row.location,row.siteAddress,row.manufacturer,row.model,gatewayCode(data.value!,lineFor(data.value!,row.busId)?.gatewayId),
-    ...row.loops.flatMap(l=>[l.alias,l.location])]:[]
-  return [row.code,row.name,binding(data.value!,row),...extra].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())
+  if ('gatewayId' in row && ((gatewayFilter.value && row.gatewayId!==gatewayFilter.value) || (state.value && String(row.enabled)!==state.value))) return false
+  const extra='gatewayId' in row?[row.location,row.siteAddress,row.manufacturer,row.model,gatewayCode(data.value,row.gatewayId),
+    ...row.loops.flatMap(l=>[l.alias,l.location])]:[row.up,row.down]
+  return [row.id,row.code,row.name,binding(data.value!,row),...extra].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())
 }))
 const pages=computed(()=>Math.max(1,Math.ceil(filtered.value.length/size.value)))
 const visible=computed(()=>filtered.value.slice((page.value-1)*size.value,page.value*size.value))
@@ -68,8 +68,8 @@ const stale=computed(()=>data.value && Math.max(props.station.networkRevision,la
 const remote=computed(()=>latest.value?.[kind].find(item=>item.id===selected.value &&
   (!('createdRevision' in item) || (current.value && 'createdRevision' in current.value &&
     current.value.createdRevision===item.createdRevision))))
-const labels:Record<string,string>={code:'编号',name:'名称',key:'网关标识',gatewayId:'网关',port:'串口号',timeoutMs:'超时',
-  guardMs:'隔离时间',busId:'通信线路',slave:'从站地址',enabled:'采集状态',sort:'排序号',...details}
+const labels:Record<string,string>={code:'编号',name:'名称',gatewayId:'网关',port:'串口号',timeoutMs:'超时',
+  guardMs:'隔离时间',slave:'从站地址',enabled:'采集状态',sort:'排序号',...details}
 function display(value:unknown) { return typeof value==='boolean'?(value?'启用':'停用'):String(value??'')||'—' }
 const differences=computed(()=>{
   if(!current.value || !remote.value) return []
@@ -92,10 +92,10 @@ function resume() {
   latest.value=undefined
   clear()
 }
-const missing=computed(()=>kind==='devices'&&!data.value?.buses.length?'buses':kind==='buses'&&!data.value?.gateways.length?'gateways':undefined)
+const missing=computed(()=>kind==='devices'&&!data.value?.gateways.some(g=>g.busId)?'gateways':undefined)
 function clear() { error.value=notice.value='' }
-function reset() { search.value=bus.value=state.value='';page.value=1 }
-watch([search,bus,state,size],()=>{page.value=1;selected.value=''}, {flush:'sync'})
+function reset() { search.value=gatewayFilter.value=state.value='';page.value=1 }
+watch([search,gatewayFilter,state,size],()=>{page.value=1;selected.value=''}, {flush:'sync'})
 watch(page,()=>{selected.value=''}, {flush:'sync'})
 function canLeave() {
   return !busy.value && (!editor.value?.dirty || window.confirm('尚有未保存的修改，确定放弃草稿吗？'))
@@ -161,9 +161,9 @@ function remove() {
   if(window.confirm('确认删除 '+row.name+'（'+row.code+'）？'+question)) save({},true)
 }
 function exportList() {
-  const rows=filtered.value.flatMap(row=>'busId' in row?[[row.code,row.name,gatewayCode(data.value!,lineFor(data.value!,row.busId)?.gatewayId),
-    busCode(data.value,row.busId),row.slave,row.enabled?'启用':'停用',row.profile,row.location,row.manufacturer,row.model,row.owner,row.phone,row.siteAddress,row.remarks,row.sort]]:[])
-  downloadCsv(title+'清单.csv',[['编号','名称','网关','线路','从站','状态','协议','位置','厂家','型号','负责人','电话','地址','备注','排序号'],...rows])
+  const rows=filtered.value.flatMap(row=>'gatewayId' in row?[[row.code,row.name,gatewayCode(data.value,row.gatewayId),
+    row.slave,row.enabled?'启用':'停用',row.profile,row.location,row.manufacturer,row.model,row.owner,row.phone,row.siteAddress,row.remarks,row.sort]]:[])
+  downloadCsv(title+'清单.csv',[['编号','名称','网关','从站','状态','协议','位置','厂家','型号','负责人','电话','地址','备注','排序号'],...rows])
 }
 async function copy(topic:string) {
   clear()
@@ -187,7 +187,7 @@ load()
   </div>
   <p v-if="!data && busy">正在读取通信档案…</p>
   <template v-if="data">
-    <p v-if="!station.simulation" class="blue">{{locked?'正在只读采集。修改网关、线路或设备计划前，请切回建档模式。':'建档模式只订阅上行主题，不轮询。请核对串口、型号、固件、点表与隔离时间。'}}</p>
+    <p v-if="!station.simulation" class="blue">{{locked?'正在只读采集。修改网关或设备计划前，请切回建档模式。':'建档模式只订阅上行主题，不轮询。请核对串口、型号、固件、点表与隔离时间。'}}</p>
     <NetworkEdit :simulation="station.simulation" v-if="editing && !locked" ref="editor" :key="data.revision" :restore="restore" :kind="kind" :module="module" :data="data" :original="current" :busy="busy" :stale="!!stale"
       @save="save" @cancel="cancel" @clear="clear"/>
     <template v-else-if="history && current">
@@ -199,18 +199,18 @@ load()
       <div class="bar heading"><h3>{{title}}</h3><small>配置版本 {{data.revision}}</small>
         <span class="spacer"></span>
         <button v-if="kind==='devices'" :disabled="busy" @click="emit('ledger')">查看设备台账</button>
-        <button v-if="kind==='gateways'" @click="emit('navigate','buses')">管理线路</button>
+        <button v-if="kind==='gateways'" @click="emit('navigate','devices')">设备管理</button>
         <button v-if="kind==='gateways' && !station.simulation" :disabled="busy" @click="checkUplinks">核对上行</button>
-        <button v-if="kind==='buses'" @click="emit('navigate','gateways')">查看网关</button>
+        <button v-if="kind==='devices'" @click="emit('navigate','gateways')">查看网关</button>
         <button @click="load" :disabled="busy">刷新</button>
         <button class="active" v-if="!missing && !locked" @click="edit()" :disabled="busy || !!stale">新增{{kinds[kind]}}</button>
-        <button v-else-if="missing && !locked" class="active" @click="emit('navigate',missing)">先添加{{kinds[missing]}}</button>
+        <button v-else-if="missing && !locked" class="active" @click="emit('navigate',missing)">{{data.gateways.length?'先配置网关串口':'先添加网关'}}</button>
       </div>
       <div class="bar filters">
         <input type="search" aria-label="查询档案" placeholder="搜索名称、编号或通信信息" v-model="search">
         <template v-if="kind==='devices'">
-          <select aria-label="筛选线路" v-model="bus"><option value="">全部线路</option>
-            <option v-for="b in data.buses" :key="b.id" :value="b.id">{{b.code}} · {{b.name}}</option></select>
+          <select aria-label="筛选网关" v-model="gatewayFilter"><option value="">全部网关</option>
+            <option v-for="b in data.gateways" :key="b.id" :value="b.id">{{b.code}} · {{b.name}}</option></select>
           <select v-model="state" aria-label="筛选状态"><option value="">全部状态</option><option value="true">启用</option><option value="false">停用</option></select>
         </template>
         <button @click="reset">重置</button><span class="spacer"></span>
@@ -219,35 +219,30 @@ load()
       <div v-if="notice" class="FRESH" role="status">{{notice}}</div>
       <div class="net-scroll">
         <table><thead><tr><th>{{kinds[kind]}}名称 / 编号</th>
-          <template v-if="kind==='gateways'"><th>网关标识</th><th>MQTT 主题</th><th>线路</th></template>
-          <template v-else-if="kind==='buses'"><th>网关 / 串口</th><th>超时 / 隔离</th><th>任务 / 存储</th><th>设备数</th></template>
-          <template v-else><th>网关 / 线路</th><th>从站</th><th>安装位置</th><th>采集状态</th></template>
+          <template v-if="kind==='gateways'"><th>串口 / 超时 / 隔离</th><th>MQTT 主题（网关侧）</th><th>任务 / 存储</th><th>设备数</th></template>
+          <template v-else><th>所属网关</th><th>从站</th><th>安装位置</th><th>采集状态</th></template>
         </tr></thead>
         <tbody><tr v-for="row in visible" :key="row.id" :data-object="row.id" :class="{picked:selected===row.id}" @click="selected=row.id;clear()">
           <td><label><input type="radio" name="selected" :value="row.id" v-model="selected">{{row.name}}</label><small>{{row.code}}</small></td>
           <template v-if="'key' in row">
-            <td>{{row.key}}</td>
-            <td><div v-for="(topic,dir) in {上行:row.up,下行:row.down}" :key="dir" class="topic">{{dir}} <code>{{topic}}</code>
+            <td>{{row.busId?'串口 '+row.port:'待配置串口'}}<small v-if="row.busId">{{row.timeoutMs}} / {{row.guardMs}} ms</small></td>
+            <td><div v-for="(topic,dir) in {订阅:row.down,发布:row.up}" :key="dir" class="topic">{{dir}} <code>{{topic}}</code>
               <button class="link" @click.stop="copy(topic)">复制</button></div></td>
-            <td>{{data.buses.filter(b=>b.gatewayId===row.id).map(b=>b.code+' / 串口 '+b.port).join('、')||'未绑定'}}</td>
-          </template>
-          <template v-else-if="'gatewayId' in row">
-            <td>{{gatewayCode(data,row.gatewayId)}} / {{row.port}}</td><td>{{row.timeoutMs}} / {{row.guardMs}} ms</td>
-            <td>{{tasks[station.lines[row.id]?.task] || '等待更新'}}<small>{{storage[station.lines[row.id]?.storage]}}</small></td>
-            <td>{{data.devices.filter(d=>d.busId===row.id).length}}</td>
+            <td>{{row.busId && tasks[station.lines[row.busId]?.task] || '等待更新'}}<small v-if="row.busId">{{storage[station.lines[row.busId]?.storage]}}</small></td>
+            <td>{{data.devices.filter(d=>d.gatewayId===row.id).length}}</td>
           </template>
           <template v-else>
-            <td>{{gatewayCode(data,lineFor(data,row.busId)?.gatewayId)}} / {{busCode(data,row.busId)}}</td><td>{{row.slave}}</td><td>{{row.location || '未定位'}}<small v-if="isMeter">{{row.loops.filter(l=>l.enabled).length}} / 6 路启用</small></td>
+            <td>{{gatewayCode(data,row.gatewayId)}}</td><td>{{row.slave}}</td><td>{{row.location || '未定位'}}<small v-if="isMeter">{{row.loops.filter(l=>l.enabled).length}} / 6 路启用</small></td>
             <td :class="row.enabled?'blue':'warning'">{{row.enabled?'启用':'停用'}}<small v-if="row.activeAlarm" class="hot">活动告警</small></td>
           </template>
         </tr>
-        <tr v-if="!visible.length"><td class="empty" :colspan="kind==='gateways'?4:5">{{items.length?'没有符合条件的记录':'尚未添加'+kinds[kind]}}</td></tr>
+        <tr v-if="!visible.length"><td class="empty" colspan="5">{{items.length?'没有符合条件的记录':'尚未添加'+kinds[kind]}}</td></tr>
         </tbody></table>
       </div>
       <div class="bar">
         <button v-if="!locked" @click="edit(selected)" :disabled="busy || !current || !!stale">修改</button>
         <button v-if="!locked" class="hot" @click="remove" :disabled="busy || !current || !!stale || ('history' in current && current.history && !current.enabled)">删除</button>
-        <template v-if="current && 'busId' in current">
+        <template v-if="current && 'gatewayId' in current">
           <button v-if="current.enabled" :disabled="busy || !!stale" @click="emit('detail',current.id)">设备详情</button>
           <button v-if="isMeter" :disabled="busy || !!stale" @click="emit('maintain','loops',current.id)">六回路管理</button>
           <button :disabled="busy || !!stale" @click="emit('maintain','locations',current.id)">安装位置</button>
@@ -260,16 +255,20 @@ load()
       </div>
       <div v-if="current" class="net-detail">
         <strong>{{current.name}}</strong>　{{binding(data,current)}}
-        <template v-if="'busId' in current">
+        <template v-if="'gatewayId' in current">
+          <div>设备 ID　<code>{{current.id}}</code></div>
           <dl><template v-for="(label,key) in details" :key="key"><dt>{{label}}</dt><dd>{{current[key]||'—'}}</dd></template></dl>
         </template>
-        <div v-else-if="'gatewayId' in current">最近进度　{{time(station.lines[current.id]?.progressAt??null)}} (UTC+8)</div>
-        <div v-else-if="station.simulation">模拟网关向上行主题发布数据，订阅下行主题接收采集请求。</div>
-        <div v-else>{{station.brokerState==='SUBSCRIBED'?'站端已订阅线路':'站端未订阅'}} · {{describeUplink(current.up)}}
-          <small>仅检查消息边界和校验码。设备在线状态以当前采集请求的有效回包为准。</small>
-        </div>
+        <template v-else>
+          <div>网关 ID　<code>{{current.id}}</code></div>
+          <div v-if="current.busId">最近进度　{{time(station.lines[current.busId]?.progressAt??null)}} (UTC+8)</div>
+          <div v-if="station.simulation">模拟网关向上行主题发布数据，订阅下行主题接收采集请求。</div>
+          <div v-else-if="current.busId">{{station.brokerState==='SUBSCRIBED'?'站端已订阅上行':'站端未订阅'}} · {{describeUplink(current.up)}}
+            <small>仅检查消息边界和校验码。设备在线状态以当前采集请求的有效回包为准。</small>
+          </div>
+        </template>
       </div>
-      <small v-else>选择一条记录查看详情或修改。{{kind==='gateways'?'每组上下行主题对应一条可独立识别的线路。':''}}</small>
+      <small v-else>选择一条记录查看详情或修改。{{kind==='gateways'?'每个网关对应一个串口，订阅下行、发布上行。':''}}</small>
     </template>
   </template>
 </div>

@@ -29,6 +29,7 @@ public final class SampleStore implements SampleWriter {
     private final PointTable points;
     private final Set<String> disabled;
     private volatile boolean hasNetwork, hasLoops, hasAlarmConfig;
+    public boolean hasNetwork() { return hasNetwork; }
     public boolean hasAlarmConfig() { return hasAlarmConfig; }
     private final Set<SampleMapper.Binding> devices = new HashSet<>();
     private final Set<SampleMapper.Loop> loops = new HashSet<>();

@@ -70,7 +70,6 @@ public final class QueryTrace extends OncePerRequestFilter {
         String kind = String.valueOf(vars.get("kind"));
         String object = switch (kind) {
             case "gateways" -> "网关";
-            case "buses" -> "通信线路";
             case "devices" -> "设备";
             case "alarm-rules" -> "告警规则";
             case "alarm-templates" -> "告警模板";

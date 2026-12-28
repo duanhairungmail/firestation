@@ -1,11 +1,12 @@
 -- 两库共用的模拟台账。先执行目标数据库的 02.sql。必须在同一个选定的模拟库内运行。
+-- S-A、C-A 是初始化编号。装完 06、07 表并按需追加 03 后，运行 DeviceIdMigration 换成 UUID 再启动站端。
 START TRANSACTION;
 INSERT INTO gateway
 SELECT 'GW1',station_id,g,CONCAT('firetopic/',g,'/up'),CONCAT('firetopic/',g,'/down')
 FROM (SELECT station_id, CASE mode WHEN 'SC' THEN 'sim-a' WHEN 'S' THEN 'sim-s' ELSE 'sim-c' END AS g FROM station) site;
 INSERT INTO bus VALUES ('L1','GW1',1,1200,500);
-INSERT INTO device SELECT 'S-A','L1',1,'smoke','极早期一号','SMOKE-V15-R1' FROM station WHERE mode IN ('SC','S');
-INSERT INTO device SELECT 'C-A','L1',2,'current','剩余电流一号','CURRENT-RAW-R1' FROM station WHERE mode IN ('SC','C');
+INSERT INTO device SELECT 'S-A','L1',1,'smoke','极早期一号','SMOKE-V15-R1','GW1' FROM station WHERE mode IN ('SC','S');
+INSERT INTO device SELECT 'C-A','L1',2,'current','剩余电流一号','CURRENT-RAW-R1','GW1' FROM station WHERE mode IN ('SC','C');
 INSERT INTO device_loop
 SELECT device_id,n,NULL,1 FROM device CROSS JOIN
     (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6) loops

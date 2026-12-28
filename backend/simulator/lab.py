@@ -74,8 +74,10 @@ def _runtime_grants(secrets_by_mode, *, opengauss=False):
             rights = 'SELECT'
             if table in runtime_tables:
                 rights += ', INSERT'
-            editable = {'gateway': 'gate_key,up_topic,down_topic', 'bus': 'gateway_id,port_no,timeout_ms,guard_ms',
-                        'device': 'bus_id,slave_addr,name', 'device_loop': 'location,enabled'}
+            editable = {'bus': 'port_no,timeout_ms,guard_ms',
+                        'device': 'bus_id,gateway_id,slave_addr,name', 'device_loop': 'location,enabled'}
+            if table == 'gateway':
+                rights += ', INSERT, DELETE'
             if table in editable:
                 rights += f', INSERT, UPDATE ({editable[table]}), DELETE'
             if table == 'peripheral_state':
@@ -251,6 +253,15 @@ def station_archive():
     if staged.is_file() and (not default.is_file() or staged.stat().st_mtime_ns > default.stat().st_mtime_ns):
         return staged
     return default
+
+
+def migrate_device_ids(db_port, *, apply=False, mode='sc'):
+    args = [JAVA, '-Dloader.main=cn.firestation.storage.DeviceIdMigration', '-cp', station_archive(),
+            'org.springframework.boot.loader.launch.PropertiesLauncher', 'mysql', str(db_port), 'W-' + mode.upper()]
+    if apply:
+        args.append('--apply')
+    return subprocess.run(args, env=dict(os.environ, FIRE_DB_USER='p01', FIRE_DB_PASSWORD=DB_SECRET),
+                          check=True, capture_output=True, text=True, encoding='utf-8').stdout
 
 
 @contextlib.contextmanager

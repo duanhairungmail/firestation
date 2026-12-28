@@ -42,9 +42,9 @@ def installation(engine, site, mode):
     # 运行账号由部署方预建，口令不经过生成器。历史样本、操作日志和配置版本均只追加。
     rights = {
         'station': 'SELECT', 'point_definition': 'SELECT',
-        'gateway': 'SELECT, INSERT, DELETE, UPDATE (gate_key,up_topic,down_topic)',
-        'bus': 'SELECT, INSERT, DELETE, UPDATE (gateway_id,port_no,timeout_ms,guard_ms)',
-        'device': 'SELECT, INSERT, DELETE, UPDATE (bus_id,slave_addr,name)',
+        'gateway': 'SELECT, INSERT, DELETE',
+        'bus': 'SELECT, INSERT, DELETE, UPDATE (port_no,timeout_ms,guard_ms)',
+        'device': 'SELECT, INSERT, DELETE, UPDATE (bus_id,gateway_id,slave_addr,name)',
         'device_loop': 'SELECT, INSERT, DELETE, UPDATE (location,enabled)',
         'latest_block': 'SELECT, INSERT, UPDATE (block_seq,sample_id)',
         'station_user': 'SELECT, INSERT, DELETE, UPDATE (display_name,role_code,salt_hex,verifier,revision)',

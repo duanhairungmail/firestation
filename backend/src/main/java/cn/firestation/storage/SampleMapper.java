@@ -24,7 +24,7 @@ interface SampleMapper {
     @Select("""
             SELECT d.device_id,b.bus_id,d.slave_addr,d.module,d.profile_version,g.gate_key,
                    b.port_no,g.up_topic,g.down_topic,b.timeout_ms,b.guard_ms
-            FROM device d JOIN bus b ON d.bus_id=b.bus_id JOIN gateway g ON g.gateway_id=b.gateway_id
+            FROM device d JOIN bus b ON d.bus_id=b.bus_id JOIN gateway g ON g.gateway_id=d.gateway_id AND b.gateway_id=d.gateway_id
             """)
     List<Binding> bindings();
 

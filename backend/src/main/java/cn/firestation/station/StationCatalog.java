@@ -80,7 +80,8 @@ public final class StationCatalog {
             var slaves = new HashSet<Integer>();
             for (Device d : bus.devices().stream().sorted(Comparator.comparingInt(Device::slave)).toList()) {
                 String object = bus.id() + "/" + d.id();
-                check(validId(d.id()) && ids.add(d.id()), object + " device.id 非法或重复");
+                check((generatedUuid(d.id()) || config.simulation() && validId(d.id())) && ids.add(d.id()),
+                        object + " device.id 非法或重复，请核对设备 UUID 迁移");
                 check(d.slave() >= 1 && d.slave() <= 247 && slaves.add(d.slave()),
                         object + " slave=" + d.slave() + " 越界或同线冲突");
                 check(d.module() != null && modules.contains(d.module()), object + " module 未启用");
@@ -101,9 +102,13 @@ public final class StationCatalog {
         return List.copyOf(result);
     }
 
+    public static boolean generatedUuid(String id) {
+        return id != null && id.matches("[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}");
+    }
+
     public static boolean validGateway(String key, boolean simulation) {
         if (key == null) return false;
-        if (simulation) return key.matches("sim-[a-z0-9-]{1,24}");
+        if (simulation) return generatedUuid(key) || key.matches("sim-[a-z0-9-]{1,24}");
         return key.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,31}") && !key.matches("(?i)sim([-_].*)?");
     }
 

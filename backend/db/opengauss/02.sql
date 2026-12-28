@@ -25,7 +25,8 @@ CREATE TABLE bus (
     port_no INT NOT NULL CHECK (port_no > 0),
     timeout_ms INT NOT NULL CHECK (timeout_ms > 0),
     guard_ms INT NOT NULL CHECK (guard_ms > 0),
-    UNIQUE (gateway_id,port_no)
+    UNIQUE (gateway_id),
+    UNIQUE (bus_id,gateway_id)
 );
 
 -- 固化物理归属。历史批次的复合外键使已有采样的设备不能被原地重绑到其他从站。
@@ -36,7 +37,10 @@ CREATE TABLE device (
     module VARCHAR(16) NOT NULL CHECK (module IN ('smoke','current')),
     name VARCHAR(64) NOT NULL,
     profile_version VARCHAR(32) NOT NULL,
-    UNIQUE (bus_id,slave_addr),
+    gateway_id VARCHAR(32) NOT NULL,
+    FOREIGN KEY (gateway_id) REFERENCES gateway(gateway_id),
+    FOREIGN KEY (bus_id,gateway_id) REFERENCES bus(bus_id,gateway_id),
+    UNIQUE (gateway_id,slave_addr),
     UNIQUE (device_id,bus_id,slave_addr,module,profile_version)
 );
 

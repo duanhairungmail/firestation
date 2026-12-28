@@ -50,6 +50,8 @@ def check(folder, db, sql, port, trace):
     def query(statement):
         return sql('USE firestation_sim_sc; ' + statement).stdout.strip().splitlines()
 
+    # 独立 EMQX 测试的 ACL 只允许 sim-a 和 sim-b。补齐旧网关的串口，验证主题保持不变。
+    query("INSERT INTO gateway VALUES ('GW2','W-SC','sim-b','firetopic/sim-b/up','firetopic/sim-b/down')")
     with app(db, port, name='connected.log', period=800, extra=['--station.expiry-ms=12000']) as api:
         state = api.login()
         assert state['simulation'] and not state['operationsEnabled']
@@ -57,9 +59,10 @@ def check(folder, db, sql, port, trace):
                        input=json.dumps(dict(port=api.port, password=ADMIN)), text=True)
         ui = json.loads((folder/'ui.json').read_text(encoding='utf-8'))
         inventory = api.call('network')
+        cid = next(d['id'] for d in inventory['devices'] if d['code']=='C-B')
         assert len(inventory['devices']) == 24 and len(api.call('current/loops')) == 42
         assert api.call('station')['name'] == '双线模拟站'
-        assert api.call('devices/C-B/loops/3')['location'] == '东楼三层'
+        assert api.call(f'devices/{cid}/loops/3')['location'] == '东楼三层'
         assert api.call('devices/C-A/loops/3')['location'] == ''
         # 每次保存追踪号必须与实际事务一一对应，包括由桌面端提交的位置。
         writes = query('SELECT request_id FROM network_change UNION ALL SELECT request_id FROM station_profile')
@@ -71,9 +74,9 @@ def check(folder, db, sql, port, trace):
             assert re.fullmatch('[a-f0-9-]{36}', sample)
             assert row[:3] == ['C-B','C72','3'] and row[6] == ui['historyTrace'] and row[15] == sample
             assert row[8] == '203'
-            assert query("SELECT b.device_id,b.bus_id,b.slave_addr,v.raw_uint16 FROM sample_batch b "
+            assert query("SELECT b.device_id,d.gateway_id,b.slave_addr,v.raw_uint16 FROM sample_batch b JOIN device d ON d.device_id=b.device_id "
                          "JOIN sample_value v ON b.sample_id=v.sample_id WHERE b.sample_id='" + sample +
-                         "' AND v.scope_no=3 AND v.metric_key='totalLeakage'") == ['C-B\tL2\t2\t203']
+                         "' AND v.scope_no=3 AND v.metric_key='totalLeakage'") == [f'{cid}\tGW2\t2\t203']
         assert not any(r['event']=='FAIL' for r in trace.rows)
         requests = {(r['bus'], r['slave'], r['block']) for r in trace.rows if r['event']=='down'}
         assert len(requests) == 48, requests
@@ -82,8 +85,8 @@ def check(folder, db, sql, port, trace):
         restored = api.login()
         assert restored['runId'] != state['runId'] and restored['name'] == '双线模拟站'
         assert restored['networkRevision'] == inventory['revision'] and len(restored['plans']) == 48
-        assert api.call('devices/C-B/loops/3')['alias'] == '照明'
-        assert api.call('devices/C-B/loops/3')['location'] == '东楼三层'
+        assert api.call(f'devices/{cid}/loops/3')['alias'] == '照明'
+        assert api.call(f'devices/{cid}/loops/3')['location'] == '东楼三层'
         result = dict(mysql=query('SELECT VERSION()')[0], mqtt='EMQX 4.4.19', station=restored['stationId'],
                       revision=restored['networkRevision'], blocks=len(requests), writes=len(writes),
                       historyRows=len(rows), restart=True, result='PASS')

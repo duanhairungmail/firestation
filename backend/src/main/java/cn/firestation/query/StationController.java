@@ -248,31 +248,26 @@ public final class StationController {
         return runtime.uplinks();
     }
 
-    @GetMapping({"/{kind:gateways|buses}", "/{kind:gateways|buses|devices}/{id}"})
+    @GetMapping({"/{kind:gateways}", "/{kind:gateways|devices}/{id}"})
     public Object networkItem(HttpServletRequest request, @PathVariable String kind,
                               @PathVariable(required=false) String id) {
         authorize(request);
         var data = network.inventory();
-        if (id == null) return kind.equals("gateways") ? data.gateways() : data.buses();
-        Object item = switch (kind) {
-            case "gateways" -> data.gateways().stream().filter(g -> g.id().equals(id)).findFirst()
-                    .map(g -> Map.of("id", g.id(), "code", g.code(), "name", g.name(), "key", g.key(), "up", g.up(), "down", g.down(),
-                            "buses", data.buses().stream().filter(b -> b.gatewayId().equals(id)).toList()))
-                    .orElse(null);
-            case "buses" -> data.buses().stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);
-            default -> data.devices().stream().filter(d -> d.id().equals(id)).findFirst().orElse(null);
-        };
+        if (id == null) return data.gateways();
+        Object item = kind.equals("gateways")
+                ? data.gateways().stream().filter(g -> g.id().equals(id)).findFirst().orElse(null)
+                : data.devices().stream().filter(d -> d.id().equals(id)).findFirst().orElse(null);
         if (item == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本站没有该档案");
         return item;
     }
 
-    @PostMapping(value="/{kind:gateways|buses|devices}", consumes="application/json")
+    @PostMapping(value="/{kind:gateways|devices}", consumes="application/json")
     public NetworkStore.Inventory create(HttpServletRequest request, @PathVariable String kind,
                                          @RequestBody Map<String,Object> body) {
-        return change(request, kind, body.get("id") instanceof String id ? id : null, body);
+        return change(request, kind, null, body);
     }
 
-    @RequestMapping(value="/{kind:gateways|buses|devices}/{id}", consumes="application/json",
+    @RequestMapping(value="/{kind:gateways|devices}/{id}", consumes="application/json",
             method={RequestMethod.PUT, RequestMethod.DELETE})
     public NetworkStore.Inventory change(HttpServletRequest request, @PathVariable String kind,
                                          @PathVariable String id, @RequestBody Map<String,Object> body) {

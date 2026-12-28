@@ -54,7 +54,7 @@ public final class MonitorQueryService {
         var devices = new HashMap<String,String>();
         var buses = new HashMap<String,String>();
         for (var d : data.devices()) if (!d.id().equals(d.code())) devices.put(d.id(), d.code());
-        for (var b : data.buses()) if (!b.id().equals(b.code())) buses.put(b.id(), b.code());
+        for (var g : data.gateways()) if (g.busId()!=null) buses.put(g.busId(), g.code());
         deviceCodes = Map.copyOf(devices);
         busCodes = Map.copyOf(buses);
     }

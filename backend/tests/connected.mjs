@@ -45,13 +45,17 @@ async function add(type,id,name,values) {
   await field('id').fill(id)
   await field('name').fill(name)
   for (const [key,value] of Object.entries(values)) {
-    if (key==='gateway'||key==='bus') await field(key).selectOption(value)
+    if (key==='gateway') await field(key).selectOption(value)
     else await field(key).fill(value)
   }
   await button(content,'保存').click()
   await content.getByText(id+' 已保存').waitFor()
+  const uid=await content.locator('[data-object]').filter({hasText:name}).getAttribute('data-object')
+  assert.match(uid,/^[a-f0-9]{32}$/)
+  return uid
 }
 
+let sid, cid
 async function configure() {
   await page.click('#admin-nav')
   await button(content,'编辑站点').click()
@@ -60,16 +64,21 @@ async function configure() {
   await content.getByText('站点信息已保存').waitFor()
   const menu = name => page.locator('.management .sections').getByText(name,{exact:true}).click()
   await menu('网关管理')
-  await add('网关','GW2','东楼网关',{key:'sim-b'})
-  await button(content,'管理线路').click()
-  await add('线路','L2','东楼线路',{gateway:'GW2',port:'2',guardMs:'40'})
+  await content.locator('[data-object="GW2"]').click()
+  await button(content,'修改').click()
+  await field('name').fill('东楼网关')
+  await field('port').fill('2')
+  await field('guardMs').fill('40')
+  await button(content,'保存').click()
+  await content.getByText('GW2 已保存').waitFor()
+  assert.match(await content.locator('[data-object="GW2"]').innerText(),/firetopic\/sim-b\/up/)
   await menu('设备管理')
-  await add('设备','S-B','东楼探测器',{bus:'L2',slave:'1',location:'东楼一层'})
+  sid=await add('设备','S-B','东楼探测器',{gateway:'GW2',slave:'1',location:'东楼一层'})
   await button(page,'关闭').click()
-  await page.locator('[data-id="S-B"] .values b').filter({hasText:/^777$/}).waitFor()
+  await page.locator('[data-id="'+sid+'"] .values b').filter({hasText:/^777$/}).waitFor()
   assert.equal(await page.locator('[data-id="S-A"] .values b').first().innerText(),'0')
   await capture('smoke')
-  await page.locator('[data-id="S-B"]').click()
+  await page.locator('[data-id="'+sid+'"]').click()
   await page.locator('.live .charttitle b').filter({hasText:'东楼探测器'}).waitFor()
   await page.locator('.live circle').first().waitFor()
   assert.match(await page.innerText('.live .chartfoot'),/777/)
@@ -79,7 +88,7 @@ async function configure() {
   assert.equal(await page.inputValue('[aria-label=本页时效]'),'')
   await page.click('[data-module=current]')
   await page.click('#device-nav')
-  await add('设备','C-B','东楼电流表',{bus:'L2',slave:'2',location:'东楼总柜'})
+  cid=await add('设备','C-B','东楼电流表',{gateway:'GW2',slave:'2',location:'东楼总柜'})
   await button(content,'六回路管理').click()
   await content.locator('[data-loop="3"]').click()
   await field('alias').fill('照明')
@@ -87,7 +96,7 @@ async function configure() {
   await button(content,'保存六回路').click()
   await content.getByText('六回路资料已保存').waitFor()
   await button(page,'关闭').click()
-  await page.locator('[data-id="C-B"] .loop-tile b').filter({hasText:/^203$/}).waitFor()
+  await page.locator('[data-id="'+cid+'"] .loop-tile b').filter({hasText:/^203$/}).waitFor()
   await page.locator('[data-id="C-A"] .loop-tile b').filter({hasText:/^77$/}).waitFor()
   await capture('meters')
 }
@@ -95,16 +104,17 @@ async function configure() {
 // 在站点计划已返回、设备快照尚未发出时切换版本。409 必须触发整页重读。
 async function concurrent(desktop) {
   await desktop.click('[data-module=current]')
-  await desktop.locator('[data-id="C-B"] .loop-tile').nth(2).click()
+  await desktop.locator('[data-id="'+cid+'"] .loop-tile').nth(2).click()
   await button(desktop,'安装位置').click()
-  await desktop.locator('[data-position="C-B/3"].picked').waitFor()
+  await desktop.locator('[data-position="'+cid+'/3"].picked').waitFor()
   const location = desktop.locator('.management-content [name=location]')
   assert.equal(await location.inputValue(),'原位置')
   await location.fill('东楼三层')
   await page.bringToFront()
   let release
   const gate = new Promise(resolve=>{release=resolve})
-  const path = base+'/api/v1/devices/C-B/latest'
+  const path = base+'/api/v1/devices/'+cid+'/latest'
+  const {revision:before}=await (await page.request.get(base+'/api/v1/network')).json()
   const hit = page.waitForRequest(path)
   await page.route(path,async route=>{
     await gate
@@ -112,16 +122,16 @@ async function concurrent(desktop) {
   },{times:1})
   try {
     const revision = (await hit).headers()['x-network-revision']
-    assert.equal(revision,'5')
+    assert.equal(revision,String(before))
     await button(desktop,'保存位置').click()
     await desktop.getByText('安装位置已保存').waitFor()
     const conflict = page.waitForResponse(r=>r.url()===path && r.status()===409)
     release()
     assert.equal((await (await conflict).json()).reason,'NETWORK_CONFLICT')
   } finally { release() }
-  const tile = page.locator('[data-id="C-B"] .loop-tile').nth(2)
+  const tile = page.locator('[data-id="'+cid+'"] .loop-tile').nth(2)
   await tile.locator('small[title="东楼三层"]').waitFor()
-  for(const [version,status] of [['5',409],['wrong',400],['6',200]]) {
+  for(const [version,status] of [[String(before),409],['wrong',400],[String(before+1),200]]) {
     const response=await page.request.get(base+'/api/v1/devices?module=current',{headers:{'X-Network-Revision':version}})
     assert.equal(response.status(),status)
   }
@@ -131,7 +141,7 @@ async function concurrent(desktop) {
 }
 
 async function history() {
-  const reply=page.waitForResponse(r=>r.url().includes('/devices/C-B/history?') &&
+  const reply=page.waitForResponse(r=>r.url().includes('/devices/'+cid+'/history?') &&
     new URL(r.url()).searchParams.get('loopNo')==='3')
   await page.click('[data-history=totalLeakage]')
   const response=await reply
@@ -157,8 +167,8 @@ async function paging() {
   for(let slave=3;slave<=22;slave++) {
     const {stationId,revision}=inventory
     const module=slave<18?'smoke':'current'
-    const id=(slave<18?'S':'C')+'-X'+String(slave).padStart(2,'0')
-    const res=await page.request.post(api+'devices',{data:{stationId,revision,id,name:'模拟设备'+slave,busId:'L2',module,slave}})
+    const code=(slave<18?'S':'C')+'-X'+String(slave).padStart(2,'0')
+    const res=await page.request.post(api+'devices',{data:{stationId,revision,code,name:'模拟设备'+slave,gatewayId:'GW2',module,slave}})
     assert.equal(res.status(),200)
     writes.push(res.headers()['x-request-trace-id'])
     inventory=await res.json()
@@ -182,19 +192,25 @@ async function paging() {
     await capture('smoke-size-'+n)
   }
   await page.locator('.pager').getByText('下一页').click()
-  await page.waitForSelector('[data-id="S-X17"]')
+  const lastDevice = module => inventory.devices.filter(d=>d.module===module)
+    .sort((a,b)=>a.id<b.id?-1:1).at(-1)
+  const smoke=lastDevice('smoke')
+  await page.waitForSelector('[data-id="'+smoke.id+'"]')
   assert.equal(await page.locator('[data-id]').count(),1)
-  assert.equal(await page.locator('[data-id] .values b').first().innerText(),'777')
+  assert.equal(await page.locator('[data-id] .values b').first().innerText(),smoke.gatewayId==='GW1'?'0':'777')
   await capture('smoke17')
   await page.click('[data-module=current]')
   await page.waitForFunction(()=>document.querySelectorAll('.loop-tile').length===36)
   await page.locator('.pager').getByText('下一页').click()
-  await page.waitForSelector('[data-id="C-X22"]')
+  const meter=lastDevice('current')
+  await page.waitForSelector('[data-id="'+meter.id+'"]')
   assert.equal(await page.locator('.loop-tile').count(),6)
-  assert.equal(await page.locator('.loop-tile b').first().innerText(),'2201')
+  assert.equal(await page.locator('.loop-tile b').first().innerText(),meter.gatewayId==='GW1'?'77':String(meter.slave*100+1))
   await page.locator('.loop-tile').first().click()
   await button(page,'六回路管理').click()
-  assert.equal(await content.locator('[data-loop="1"].picked td').first().innerText(),'37')
+  const index=inventory.devices.filter(d=>d.module==='current').sort((a,b)=>a.code.localeCompare(b.code))
+    .findIndex(d=>d.id===meter.id)
+  assert.equal(await content.locator('[data-loop="1"].picked td').first().innerText(),String(index*6+1).padStart(2,'0'))
   await capture('loop37')
 }
 

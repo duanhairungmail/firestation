@@ -74,6 +74,8 @@ SOURCE db/06-network.sql
 SOURCE db/07-loop-profile.sql
 ```
 
+手动建模拟库还要执行下文的设备 ID 迁移，再以运行账号启动。内置联调入口会在临时库就绪后自动完成换号。
+
 ```powershell
 & "$env:JAVA_HOME/bin/java.exe" -jar target/firestation-0.1.0.jar --spring.profiles.active=w-sc
 ```
@@ -102,30 +104,46 @@ GRANT SELECT, INSERT ON firestation_sim_sc.station_profile TO 'station_sc'@'loca
 USE firestation_sim_sc;
 SOURCE db/06-network.sql
 GRANT SELECT, INSERT ON firestation_sim_sc.network_change TO 'station_sc'@'localhost';
-GRANT SELECT, INSERT, UPDATE (gate_key,up_topic,down_topic), DELETE ON firestation_sim_sc.gateway TO 'station_sc'@'localhost';
-GRANT SELECT, INSERT, UPDATE (gateway_id,port_no,timeout_ms,guard_ms), DELETE ON firestation_sim_sc.bus TO 'station_sc'@'localhost';
-GRANT SELECT, INSERT, UPDATE (bus_id,slave_addr,name), DELETE ON firestation_sim_sc.device TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, DELETE ON firestation_sim_sc.gateway TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (port_no,timeout_ms,guard_ms), DELETE ON firestation_sim_sc.bus TO 'station_sc'@'localhost';
+GRANT SELECT, INSERT, UPDATE (bus_id,gateway_id,slave_addr,name), DELETE ON firestation_sim_sc.device TO 'station_sc'@'localhost';
 ```
 
-单库由一个站端进程独占。首次编辑前核对安装文件与物理表，之后启动时从物理表和最新档案重建两类设备的计划，安装文件仍限定站号、模块和 Broker。请勿直接改表或清空修订。未升级的原始库可沿用原采集计划，管理接口需要新表。已验证本机 MySQL，openGauss 待验证。
+单库由一个站端进程独占。首次编辑前核对安装文件与物理表，之后启动时从物理表和最新档案重建两类设备的计划，安装文件仍限定站号、模块和 Broker。请勿直接改表或清空修订。旧库请先完成下方升级。已验证本机 MySQL，openGauss 待验证。
 
 管理员登录后使用以下 `/api/v1` 接口。请求追踪号在响应头。配置写入与审计记录在同一事务内，写成功返回完整清单。保存前等待在途请求结束，变更采集计划时重建 MQTT 会话，经过隔离期后再轮询。
 
-**已有站库升级。** 已安装旧版 06 的站点先停站并备份，核对目标库。若 network_change 尚无 business_code 列，在该库执行一次 [13-network-code.sql](db/13-network-code.sql)，再启动新版站端。新建库已含该列，不重复执行。旧记录无需回填，首次显示沿用原编号。
+**已有站库升级**
 
-网关、线路、设备的业务编号 `code` 可修改，限 1～32 位大写字母、数字、下划线和短横线，首位为字母或数字。同站同类唯一，设备跨模块校验，停用仍占号。内部 `id` 保持稳定，创建时优先使用首次编号，已使用过的 ID 由站端另行生成。关联字段、接口路径、历史和外部协议始终使用内部 ID，不可根据业务编号推断 ID。站点快照的 `deviceCodes` 和 `busCodes` 只返回与内部 ID 不同的编号。
+1. 先停站，备份并核对目标库。仅适用于本项目旧站库。检查 `SELECT gateway_id,COUNT(*) FROM bus GROUP BY gateway_id HAVING COUNT(*)>1`，若有结果先核实物理接线，不能自动合并。新建库已含下面的字段与约束，不重复执行。
+2. 已有 `network_change` 但缺少 `business_code` 列时，执行一次 [13-network-code.sql](db/13-network-code.sql)。若缺少 `device.gateway_id`，按实际引擎执行一次 [MySQL 14](db/mysql/14-device-gateway.sql) 或 [openGauss 14](db/opengauss/14-device-gateway.sql)。MySQL 的 DDL 可能分步提交，遇错立即停止，核查已完成步骤后再恢复。
+3. 给原运行账号补充设备网关字段的更新权限，例如 MySQL 双模块模拟库使用 `GRANT UPDATE (gateway_id) ON firestation_sim_sc.device TO 'station_sc'@'localhost'`。正式站按实际库名、运行账号和[安装模板](tools/prepare_station.py)核对。确认 `SELECT COUNT(*) FROM device d JOIN bus b ON b.bus_id=d.bus_id WHERE d.gateway_id<>b.gateway_id OR d.gateway_id IS NULL` 返回 0，再按下面步骤完成设备换号后启动新版。核对旧主题、串口、设备地址和历史。旧网关未绑定串口时，在网关管理补齐后保存。
+
+网关和设备的业务编号 `code` 可修改，限 1～32 位大写字母、数字、下划线和短横线，首位为字母或数字。同站同类唯一，设备跨模块校验，停用仍占号。新增网关、极早期设备和剩余电流设备均由站端生成 32 位小写 UUID v4，去掉短横线。修改编号不换 ID，删除后复用编号也会分配新 ID。关联字段、接口路径、历史和外部协议使用内部 ID。设备通过 `device.gateway_id` 直接关联网关。`bus` 用于保存每个网关的串口参数和维持历史外键，`busCodes` 将采集通道 ID 映射到网关编号。
+
+#### 设备 ID 迁移
+
+仅限本项目单站库。先完成上面的结构升级和 06、07 表安装，停止站端及其他写入，备份并验证能恢复。保留数据库服务运行。用有权读写本站全部表的维护账号临时提供 `FIRE_DB_USER`、`FIRE_DB_PASSWORD`，不要扩展站端运行账号的权限。工具只连接本机，按引擎、数据库端口和站号确定库名并校验站点。以下示例在 backend 目录预检 MySQL 模拟站，正式站应替换为对应端口及站号。
+
+```powershell
+& "$env:JAVA_HOME/bin/java.exe" "-Dloader.main=cn.firestation.storage.DeviceIdMigration" -cp target/firestation-0.1.0.jar org.springframework.boot.loader.launch.PropertiesLauncher mysql 3306 W-SC
+```
+
+- 默认只读，核对库名、站号、设备总数 `total` 和待迁移数 `pending`。确认后在同一命令末尾追加 `--apply`。openGauss 用 `opengauss 端口 站号`，另在 `-cp` 前传入 `-Dloader.path=/实际驱动目录/`，须先在目标版本隔离库验证。
+- 已生成的标准 UUID 不重复换号。其余设备含停用设备一起更新，保留业务编号、网关、地址、采样、最新指针、回路、平面图、告警、控制记录及干接点关联。工具在单个事务中暂存关联，历史批次会写两次，请预留足够事务日志空间。失败时回滚，按提示排查后重新预检。
+- 再次预检应显示 `pending=0`。恢复运行账号后启动站端，用 `GET /api/v1/network` 核对 `devices[].code` 与 `devices[].id`，同步外部系统。旧 ID 无别名，原有审计日志文本不改写。需要回退时停站恢复整库备份与原版程序。
 
 首页先读取 GET /station，将 networkRevision 作为 `X-Network-Revision` 请求头传给本轮 GET /devices 与 GET /devices/{id}/latest。站端在同一个读锁内核对版本并查询，旧版返回 409 NETWORK_CONFLICT，格式错误返回 400。页面收到版本冲突后丢弃本轮清单、快照和游标，重新取得站点计划。其他客户端可省略此请求头。写入继续用请求体的 stationId 和 revision。
 
 | 路径 | 用途 |
 | --- | --- |
-| GET /network | 返回 stationId、revision、默认计时和三个档案列表，包含停用设备。GET /station 的 networkRevision 用于检查是否需要重载 |
-| GET /gateways、/buses | 查询网关或线路。网关、线路和设备均支持 GET /集合名/{id} |
-| POST /gateways、/buses、/devices | 新增，JSON 包含 stationId、revision、code、name 和对应配置字段。旧客户端仍可单独传 id 作为初始编号 |
+| GET /network | 返回 stationId、revision、默认计时、网关列表和设备列表，包含停用设备。GET /station 的 networkRevision 用于检查是否需要重载 |
+| GET /gateways | 查询网关和串口参数。网关和设备均支持 GET /集合名/{id} |
+| POST /gateways、/devices | 新增，JSON 包含 stationId、revision、code、name 和对应配置字段。仅设备新增仍允许旧客户端传 id 作为初始编号 |
 | PUT /集合名/{id} | 完整替换可编辑字段，传 code 改号，省略 code 保留当前编号。省略选填资料会清空，省略 enabled 沿用对应站型的新增默认值 |
-| DELETE /集合名/{id} | JSON 仅含 stationId 和 revision。网关、线路有引用时拒绝。已有历史的设备改为停用，活动告警阻止停用 |
+| DELETE /集合名/{id} | JSON 仅含 stationId 和 revision。网关存在关联设备或采集事件时拒绝。已有历史的设备改为停用，活动告警阻止停用 |
 
-网关使用 key，限 `sim-` 后接 1～24 个小写字母、数字或短横线。上下行分别为 `firetopic/{key}/up` 和 `firetopic/{key}/down`，当前不支持一个主题匹配多条串口线路。线路使用 gatewayId、port、timeoutMs、guardMs。极早期设备使用 busId 和 slave，选填 enabled、location、manufacturer、model、owner、phone、siteAddress、remarks、sort。采集固定为 SMOKE-V15-R1，禁止上传原帧或修改 Broker。配置版本过期、物理归属冲突或在途请求未结束均返回 409，核对最新状态后再提交。
+网关填写 port、timeoutMs、guardMs。新增时不接受 id、key 或主题。新网关使用去掉短横线的小写 UUID，网关订阅 `firetopic/{id}/down`、发布 `firetopic/{id}/up`。旧网关沿用历史主题，均以返回的 down、up 为准。旧版独立线路接口已移除，前后端需一起升级。设备填写 gatewayId 和 slave，选填 enabled、location、manufacturer、model、owner、phone、siteAddress、remarks、sort。极早期使用 SMOKE-V15-R1，剩余电流使用 CURRENT-RAW-R1，禁止上传原帧或修改 Broker。配置版本过期、物理归属冲突或在途请求未结束均返回 409，核对最新状态后再提交。
 
 ### 六回路和文字位置
 
@@ -147,7 +165,7 @@ GRANT SELECT, INSERT, UPDATE (location,enabled), DELETE ON firestation_sim_sc.de
 | PUT /devices/{id}/loops | JSON 携带 stationId、revision 及完整 loops 数组。每项包含整数 loopNo、布尔 enabled 和字符串 alias、location、startPoint、endPoint、model、specification。编号须恰好覆盖 1～6，顺序不限 |
 | PATCH /devices/{id}/position | JSON 携带 stationId、revision、location。整机可另传 siteAddress，省略则保留原地址。单路另传 loopNo，不能同时传 siteAddress。空字符串清除对应字段 |
 
-比如 `PATCH /api/v1/devices/C-A/position` 提交 `{"stationId":"W-SC","revision":3,"loopNo":3,"location":"三层东柜"}`。站号和版本取自当前 GET /network。整机位置和地址各限 100 字，单路位置 128 字，别名及线缆型号各 64 字，起点、终点、规格各 100 字。修改与审计共用配置版本。每次电流档案提交都把对应六路追加到 loop_profile，整机物理删除仍保留审计。设备 createdRevision 可区分同号重建，初始安装设备为 0。
+比如 `PATCH /api/v1/devices/{电流设备ID}/position` 提交 `{"stationId":"W-SC","revision":3,"loopNo":3,"location":"三层东柜"}`。站号和版本取自当前 GET /network。整机位置和地址各限 100 字，单路位置 128 字，别名及线缆型号各 64 字，起点、终点、规格各 100 字。修改与审计共用配置版本。每次电流档案提交都把对应六路追加到 loop_profile，整机物理删除仍保留审计。设备 createdRevision 可区分同号重建，初始安装设备为 0。
 
 使用 `python -B -X utf8 tests/network.py` 检查跨线路同址采集、六路一致性、资料回滚、位置清除、历史与重启。浏览器及 Electron 回归使用 `python -B -X utf8 tests/integration.py`。使用 `python -B -X utf8 tests/connected.py` 单独复现独立 EMQX 在线配置、分页和导出对账，先把 PYTHONPATH 设为 target/py03。
 
@@ -202,9 +220,9 @@ ON firestation_sim_sc.station_user TO 'station_sc'@'localhost';
 | POST /session | JSON 正文传 account 和 password。成功返回 204，后续请求携带会话 Cookie |
 | DELETE /session | 注销当前登录会话，返回 204 |
 | GET /station | name 和 profileRevision 取已提交档案快照，初始名称为站号。timeZone 为 Asia/Shanghai。modules 限定模块，brokerState 反映订阅。pausedBuses 包含尚未关闭存储缺口的线路，lines 按线路返回任务状态、进度时间、退出原因及存储状态 |
-| GET /devices | 可传 module（smoke 或 current）、keyword（编号或名称的字面子串）、cursor、limit。按设备编号升序，附区块时效摘要 |
+| GET /devices | 可传 module（smoke 或 current）、keyword（编号或名称的字面子串）、cursor、limit。按设备内部 ID 升序，附区块时效摘要 |
 | GET /devices/{id}/latest | 每块独立的时效、通信记录和 reading。可传 loopNo=1～6 筛选 C72，C00 保留设备级两字 |
-| GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit，报表首页可加 report=1。例如 `/api/v1/devices/S-A/history?block=S14&metric=temperature&report=1` |
+| GET /devices/{id}/history | 必传 block。可传 from、to、metric、loopNo、cursor、limit，报表首页可加 report=1。例如 `/api/v1/devices/{极早期设备ID}/history?block=S14&metric=temperature&report=1` |
 | GET /devices/{id}/frames | 原阶段 01 无参历史数组迁至此处，最近 50 批原帧，rawFrame 为 Base64 |
 
 - 设备列表、历史均返回 `items` 和 `nextCursor`，默认每页 20，允许 1～100。下一页原样带回筛选条件及 cursor。末页游标为 null，换条件或服务重启后重取首页。历史按 receivedAt、blockSeq、sampleId 降序，时间窗使用 UTC 毫秒 [from,to)，省略时默认下界 0、上界 Long.MAX_VALUE。按整批分页。

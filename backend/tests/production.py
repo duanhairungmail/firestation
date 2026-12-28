@@ -16,8 +16,6 @@ from lab import ADMIN, JAVA, ROOT, TARGET, Client, mysql, port, station_archive,
 sys.path.insert(0, str(ROOT / 'tools'))
 from prepare_station import installation
 
-UP = b'firetopic/East_01/up'
-DOWN = b'firetopic/East_01/down'
 PASSWORD = secrets.token_hex(16)
 READ = ('--production.acquisition=read-only', '--production.residual-limit-ms=180',
         '--production.smoke-models=Fixture15', '--production.current-models=Fixture6')
@@ -57,7 +55,7 @@ def station(folder, db, mqtt, *extra, failure=None):
             assert PASSWORD not in output and ADMIN not in output
 
 
-def subscribe(listener, api):
+def subscribe(listener, api, UP):
     conn, _ = listener.accept()
     conn.settimeout(8)
     kind, body = packet(conn)
@@ -102,24 +100,29 @@ def run():
                 if status == 200:
                     version['revision'] += 1
                 return result
-            gateway = dict(id='G2', name='东侧', key='East_01')
-            for invalid in ('sim-a', 'sim_io', 'SIM_meter', '+', 'a/b'):
-                add('gateways', gateway | dict(key=invalid), 400)
-            assert api.call('network')['gateways'][0]['key'] == 'East_01'
-            add('buses', dict(id='L1', name='串口一', gatewayId='G1', port=1, timeoutMs=1200, guardMs=200))
-            smoke = dict(id='SD1', name='极早期', busId='L1', slave=1, module='smoke', model='Fixture15')
+            gateway = api.call('network')['gateways'][0]
+            gid = gateway['id']
+            UP, DOWN = f'firetopic/{gid}/up'.encode(), f'firetopic/{gid}/down'.encode()
+            assert gateway['code']=='G1' and gateway['key']==gid
+            assert gateway['up']==UP.decode() and gateway['down']==DOWN.decode()
+            add('gateways', dict(code='G2',name='东侧',key='East_01',port=1,timeoutMs=1200,guardMs=200),400)
+            smoke = dict(id='SD1', name='极早期', gatewayId=gid, slave=1, module='smoke', model='Fixture15')
             add('devices', smoke | dict(model=''), 400)
             add('devices', smoke | dict(model='SIM-C6'), 400)
-            assert not add('devices', smoke)['devices'][0]['enabled']
+            added = add('devices', smoke)['devices'][0]
+            sid = added['id']
+            assert not added['enabled'] and added['code']=='SD1' and len(sid)==32 and sid != gid
             fields = dict(smoke, enabled=True, code='SMOKE-01')
             del fields['id']
-            api.call('devices/SD1', 'PUT', version | fields)
-            assert api.call('devices/SD1')['code'] == 'SMOKE-01'
+            api.call(f'devices/{sid}', 'PUT', version | fields)
+            assert api.call(f'devices/{sid}')['code'] == 'SMOKE-01'
             version['revision'] += 1
-            add('devices', dict(id='CD2', name='剩余电流', busId='L1', slave=2, module='current',
+            add('devices', dict(code='CD2', name='剩余电流', gatewayId=gid, slave=2, module='current',
                                 enabled=True, model='Fixture6'))
+            cid = next(d['id'] for d in api.call('network')['devices'] if d['code']=='CD2')
+            assert len(cid)==32 and cid not in (sid, gid)
             listener.listen()
-            with subscribe(listener, api) as conn:
+            with subscribe(listener, api, UP) as conn:
                 assert len(api.call('station')['plans']) == 4
                 for i, (frame, expected) in enumerate(((REPLIES[0][:-2]+'ff','BAD_CRC'), (REPLIES[0],'VALID')), 1):
                     data = len(UP).to_bytes(2) + UP + bytes.fromhex(frame)
@@ -127,7 +130,7 @@ def run():
                     wait_for(lambda: api.call('network/uplinks').get(UP.decode(),{}).get('messages') == i)
                     assert api.call('network/uplinks')[UP.decode()]['result'] == expected
                 assert not select.select([conn], [], [], 1)[0], '建档模式出现下行'
-                assert not api.call('devices/SD1/frames')
+                assert not api.call(f'devices/{sid}/frames')
             print('空库建档、正式客户端核验、认证订阅、禁止模拟标识、停采通过', flush=True)
 
         for args, message in [
@@ -152,14 +155,14 @@ def run():
             state = api.login()
             assert state['pollingEnabled'] and not any(state[k] for k in
                 ('simulation','operationsEnabled','peripheralsEnabled','alarmConfigEnabled'))
-            with subscribe(listener, api) as conn:
+            with subscribe(listener, api, UP) as conn:
                 for index, response in enumerate(REPLIES):
                     exchange(conn, index, response, up=UP, down=DOWN)
                 wait_for(lambda: all(p['freshSampleId'] for p in api.call('station')['plans']))
-                assert len(api.call('devices/CD2/latest')['blocks'][0]['reading']['points']) == 48
-                api.call('devices/SD1/controls', 'POST', {}, (404,405))
-                api.call('devices/SD1', 'PUT', version | fields | dict(code='SMOKE-02'), 409)
-                api.call('devices/SD1', 'PUT', version | fields | dict(enabled=False), 409)
+                assert len(api.call(f'devices/{cid}/latest')['blocks'][0]['reading']['points']) == 48
+                api.call(f'devices/{sid}/controls', 'POST', {}, (404,405))
+                api.call(f'devices/{sid}', 'PUT', version | fields | dict(code='SMOKE-02'), 409)
+                api.call(f'devices/{sid}', 'PUT', version | fields | dict(enabled=False), 409)
                 assert api.call('network')['revision'] == version['revision']
                 assert api.call('logs')['items']
                 preview = api.call('retention/preview', 'POST', dict(stationId='LAB01',version=1,
@@ -170,8 +173,8 @@ def run():
         Path(folder, 'station.properties').write_text(config, encoding='utf-8')
         with launch() as api:
             assert not api.login()['pollingEnabled']
-            with subscribe(listener, api) as conn:
-                for device in ('SD1', 'CD2'):
+            with subscribe(listener, api, UP) as conn:
+                for device in (sid, cid):
                     assert len(api.call(f'devices/{device}/frames')) == 2
                     assert all(b['freshness'] != 'FRESH' for b in api.call(f'devices/{device}/latest')['blocks'])
                 assert not select.select([conn], [], [], 1)[0]

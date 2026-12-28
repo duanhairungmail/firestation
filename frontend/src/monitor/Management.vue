@@ -21,7 +21,7 @@ import AlarmConfigPanel from './AlarmConfigPanel.vue'
 import type {ReferenceState} from './alarmConfig'
 
 const titles = {
-  site:'站点信息', gateways:'网关管理', buses:'通信线路', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
+  site:'站点信息', gateways:'网关管理', devices:'设备管理', loops:'六回路管理', locations:'位置管理', map:'平面图',
   parameters:'设备参数设置', config:'告警配置', io:'干接点管理', settings:'系统设置', users:'用户管理', audit:'日志查询', maintenance:'数据维护',
   alarms:'告警记录', alarmStats:'设备告警统计', stats:'设备统计', power:'电源管理',
 }
@@ -72,7 +72,7 @@ function select(key:Section) {
 const dialog = ref<HTMLDialogElement>()
 const tab = ref<Section>(props.initial)
 const current = computed(() => props.module === 'current')
-const networkTab = computed(() => tab.value === 'gateways' || tab.value === 'buses' ||
+const networkTab = computed(() => tab.value === 'gateways' ||
   tab.value === 'devices' ? tab.value : undefined)
 const installationTab=computed(()=>tab.value==='loops'||tab.value==='locations'?tab.value:undefined)
 const menus = computed(() => (Object.keys(titles) as Section[]).filter(k => (props.station.simulation || k!=='config') && (props.station.peripheralsEnabled || (k!=='power' && k!=='io')) && (k !== 'loops' || current.value)))

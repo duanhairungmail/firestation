@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, onUnmounted, ref, watch} from 'vue'
 import {labels, message, RequestError, type Module, type Station} from './api'
-import {busCode, circuitFields, inventory, type Circuit, type Equipment, type Inventory} from './network'
+import {gatewayCode, circuitFields, inventory, type Circuit, type Equipment, type Inventory} from './network'
 import {downloadCsv} from './csv'
 
 const props=defineProps<{station:Station,module:Module,mode:'loops'|'locations',initialId?:string,initialLoop?:number}>()
@@ -23,7 +23,7 @@ const controller=new AbortController()
 onUnmounted(()=>controller.abort())
 
 const devices=computed(()=>(data.value?.devices??[]).filter(d=>d.module===props.module)
-  .sort((a,b)=>a.sort-b.sort||a.id.localeCompare(b.id)))
+  .sort((a,b)=>a.sort-b.sort||a.code.localeCompare(b.code)))
 const device=computed(()=>devices.value.find(d=>d.id===id.value))
 // 展示序号按本模块完整档案排序，筛选不重新编号。查询和写入只用设备内部 ID、本机号。
 const offsets=computed(()=>new Map(devices.value.map((d,index)=>[d.id,index*6])))
@@ -48,7 +48,7 @@ const matching=computed(()=>{
     return targets.filter(l=>{
       const location=(l??d).location
       return !(unlocated.value && location) &&
-        [d.code,d.name,busCode(data.value,d.busId),l?.alias,location,l?'第'+l.loopNo+'路':d.siteAddress,
+        [d.code,d.name,gatewayCode(data.value,d.gatewayId),l?.alias,location,l?'第'+l.loopNo+'路':d.siteAddress,
           l?displayNumber(d.id,l.loopNo):''].join(' ').toLowerCase().includes(term)
     }).map(l=>({d,l}))
   })
@@ -171,8 +171,8 @@ async function save() {
 }
 function exportRows() {
   downloadCsv(labels[props.module]+(circuits?'回路资料':'安装位置')+'.csv',[
-    ['设备编号','设备名称','线路','从站','设备状态','对象','展示序号','回路别名','回路状态','安装位置','整机地址','起点','终点','线缆型号','规格'],
-    ...matching.value.map(({d,l})=>[d.code,d.name,busCode(data.value,d.busId),d.slave,d.enabled?'启用':'停用',l?l.loopNo+' 路':'整机',
+    ['设备编号','设备名称','网关','从站','设备状态','对象','展示序号','回路别名','回路状态','安装位置','整机地址','起点','终点','线缆型号','规格'],
+    ...matching.value.map(({d,l})=>[d.code,d.name,gatewayCode(data.value,d.gatewayId),d.slave,d.enabled?'启用':'停用',l?l.loopNo+' 路':'整机',
       l?displayNumber(d.id,l.loopNo):'',l?.alias,l?(l.enabled?'启用':'停用'):'',(l??d).location,d.siteAddress,l?.startPoint,l?.endPoint,l?.model,l?.specification])
   ])
 }
@@ -204,7 +204,7 @@ load()
       <select :value="id" aria-label="选择电流设备" :disabled="busy" @change="selectDevice">
         <option v-for="d in devices" :key="d.id" :value="d.id">{{d.name}} · {{d.code}}{{d.enabled?'':'（已停用）'}}</option>
       </select>
-      <span>{{busCode(data,device.busId)}} / 从站 {{device.slave}}</span><small>整机位置　{{device.location||'未定位'}}</small>
+      <span>{{gatewayCode(data,device.gatewayId)}} / 从站 {{device.slave}}</span><small>整机位置　{{device.location||'未定位'}}</small>
     </div>
     <div v-else class="bar filters">
       <input type="search" aria-label="位置查询" placeholder="设备名称、编号、别名或位置" v-model="search" :disabled="busy || dirty">
